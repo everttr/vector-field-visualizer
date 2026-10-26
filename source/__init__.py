@@ -16,6 +16,14 @@ import numpy as np
 import mathutils
 
 # ~~~~~~~~~~~~~~~~~~~~
+#       Globals
+# ~~~~~~~~~~~~~~~~~~~~
+
+# Point Cloud Vector Value Attribute Name
+VFV_ATTR_VEC = 'value'
+
+
+# ~~~~~~~~~~~~~~~~~~~~
 #      Operations
 # ~~~~~~~~~~~~~~~~~~~~
 
@@ -110,7 +118,7 @@ class AddVectorFieldFromFileOperator(bpy.types.Operator):
 
         # create vector field (point cloud)
         pc = bpy.data.pointclouds.new("Vector Field Data")
-        attr = pc.attributes.new('value', type='FLOAT_VECTOR', domain='POINT')
+        attr = pc.attributes.new(VFV_ATTR_VEC, type='FLOAT_VECTOR', domain='POINT')
         pc.resize(totalsize)
         for x in range(size[0]):
             for y in range(size[1]):
@@ -190,22 +198,56 @@ class AddVectorFieldRandomOperator(bpy.types.Operator):
         min=1,
         soft_max=500,
         )
+    world_size: bpy.props.FloatVectorProperty(
+        name='World Size',
+        description='Dimensions of the created vector field in the scene world (Z unused if 2D)',
+        default=[1.0, 1.0, 1.0],
+        min=0.00001,
+        precision=2,
+        size=3,
+        )
 
     @classmethod
     def poll(cls, context):
         return context.scene is not None
 
     def execute(self, context):
-        self.report({'INFO'}, message)
+        # initialize/setup some vars
+        totalsize = self.dim1 * self.dim2 * self.dim3 if self.dim_count >= 2 else 0
 
-        # create randomized data
-        # ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-        # TODO
-        # ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+        # create vector field (point cloud)
+        import random
+        random.seed()
+        pc = bpy.data.pointclouds.new("Vector Field Data")
+        attr = pc.attributes.new(VFV_ATTR_VEC, type='FLOAT_VECTOR', domain='POINT')
+        pc.resize(totalsize)
+        for x in range(self.dim1):
+            for y in range(self.dim2):
+                for z in range(self.dim3) if self.dim_count >= 2 else {0}:
+                    i = x + y * self.dim2 \
+                        + (z * self.dim2 * self.dim3 if self.dim_count >= 2 else 0)
+                    point = pc.points[i]
+                    point.co = mathutils.Vector( \
+                        [x / (self.dim1 - 1) * self.world_size[0], \
+                         y / (self.dim2 - 1) * self.world_size[1], \
+                         z / (self.dim3 - 1) \
+                            * self.world_size[2] if self.dim_count >= 2 else 0] \
+                         )
+                    point.radius = 0.1 # just so density is visible at a normal scale
+                    # ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+                    # TODO: implement actual noise!
+                    # ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+                    attr.data[i].vector = mathutils.Vector( \
+                        [random.uniform(-1, 1), \
+                         random.uniform(-1, 1), \
+                         random.uniform(-1, 1)] \
+                         )
 
-        # create vector field (point cloud) object
+        # create & place new object linked with created data
+        obj = bpy.data.objects.new("Vector Field", pc)
+        context.scene.collection.objects.link(obj)
         # ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-        # TODO
+        # TODO: set active object
         # ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
         return {'FINISHED'}
@@ -228,8 +270,12 @@ class AddVectorFieldRandomOperator(bpy.types.Operator):
         if self.dim_count >= 3:
             dim_body.prop(self, 'dim3')
 
+        obj_header, obj_body = layout.panel('object.vector_field_random_add.obj_props')
+        obj_header.label(text='Object Properties')
+        obj_body.prop(self, 'world_size')
+
         rand_header, rand_body = layout.panel('object.vector_field_random_add.rand_props')
-        rand_header.label(text='Random Values')
+        rand_header.label(text='Random Properties')
         rand_body.label(text='[to be implemented!]')
 
 # ~~~~~~~~~~~~~~~~~~~~
