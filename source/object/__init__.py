@@ -5,4 +5,4 @@ def register():
 
 def unregister():
     from .operators import unregister_operators
-    register_operators()
+    unregister_operators()

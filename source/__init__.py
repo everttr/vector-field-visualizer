@@ -5,4 +5,4 @@ def register():
 
 def unregister():
     from .object import unregister as unregister_object
-    register_object()
+    unregister_object()

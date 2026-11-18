@@ -1,3 +1,6 @@
+# Backup blender files
+*.blend1
+
 # Testing directory
 vector_field_testing/
 

@@ -14,12 +14,13 @@ bl_info = {
 import bpy
 
 def register():
-    print('')
-    print('')
-    print('----- hello from vector field visualizer!')
     from .source import register as register_source
     register_source()
+    from .library import register as register_library
+    register_library()
 
 def unregister():
     from .source import unregister as unregister_source
-    register_source()
+    unregister_source()
+    from .library import unregister as unregister_library
+    unregister_library()
