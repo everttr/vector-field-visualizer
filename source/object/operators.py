@@ -7,10 +7,15 @@ from ..globals import *
 #       Helpers
 # ~~~~~~~~~~~~~~~~~~~~
 
-def create_vector_field_object(context, pc):
+def create_vector_field_object(context, pc, grid_visualizer=True):
     # create & place new object linked with created data
     obj = bpy.data.objects.new("Vector Field", pc)
     context.scene.collection.objects.link(obj)
+
+    if grid_visualizer:
+        # add basic grid visualizer for object
+        m = obj.modifiers.new('Arrow Grid Visualizer', 'NODES')
+        m.node_group = VFV_NODE_GROUPS[VFV_NG_GRID_VISUALIZER]
 
     # select & set active only created
     for selected in context.selected_objects:

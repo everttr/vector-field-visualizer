@@ -1,24 +1,20 @@
 from ..source.globals import *
 import bpy
+from bpy.app.handlers import persistent
 from pathlib import Path
 
 RESOURCE_LIST = [
-    ('geometry_nodes.blend', [
-        ('Node Groups', 'node_groups', [
-            'Vector Grid on Points'
+    ('vector_field_geometry_nodes.blend', [
+        ('NodeTree', 'node_groups', VFV_NODE_GROUPS, [
+            VFV_NG_GRID_VISUALIZER
         ])
     ]),
 ]
 
+@persistent
 def file_loaded(file):
-    if file_loaded.performed:
-        return
-
+    # (there used to be more logic here...)
     link_resources()
-
-    # don't link in the same session
-    file_loaded.performed = True
-file_loaded.performed = False
 
 def link_resources():
     # get reference to addon dir
@@ -38,34 +34,38 @@ def link_resources():
             continue
 
         # load all relevant resources in the library .blend
-        for inner_path, internal_path, objects in resource_pairs:
+        for inner_path, api_path, our_dict, objects in resource_pairs:
             for object_name in objects:
                 # abort if resource is already loaded
-                # (we just have to go off of path/name. unfortunate but what can you do)
-                if bpy.data.path_resolve(internal_path).get(object_name):
+                if (object_name, str(library_path)) in bpy.data.path_resolve(api_path):
                     continue
 
                 # if all checks passed, load from library object by object
-                bpy.ops.wm.append(
-                    filepath=str(library_path / inner_path / object_name),
+                bpy.ops.wm.link(
+                    # filepath=str(library_path / inner_path / object_name),
                     directory=str(library_path / inner_path),
                     filename=object_name,
-                    check_existing=True,
-                    set_fake=True,
                     link=True,
                     autoselect=False,
                 )
 
+                # then add it to our own dictionary so we can reference the right one!
+                our_dict[object_name] = bpy.data.path_resolve(api_path)[object_name, str(library_path)]
+
 def register():
-    # we can't operate on blender data during startup,
-    # so only do so if we can get access said data
-    try:
-        _ = bpy.data.objects
-        link_resources()
-    except AttributeError:
-        ...
+    # libraries are linked per-open file,
+    # so we have to re-link on every new one
+    # (this also saves us from modifying bpy.data during startup, which isn't allowed)
     bpy.app.handlers.load_post.append(file_loaded)
 
 def unregister():
-    # actually not sure how to unlink a library loaded like this
-    ...
+    # remove handlers
+    bpy.app.handlers.load_post.remove(file_loaded)
+
+    # unlink all data from addon's libraries
+    libs = []
+    for lib_name, _ in RESOURCE_LIST:
+        if lib_name in bpy.data.libraries:
+            libs.append(bpy.data.libraries[lib_name])
+    if len(libs) > 0:
+        bpy.data.batch_remove(ids=tuple(libs))
