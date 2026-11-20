@@ -1,6 +1,8 @@
+import bpy.types
 import addon_utils
 import warnings
 from .. import bl_info
+from .vector_field.lib import *
 
 # ~~~~~~~~~~~~~~~~~~~~
 #      Constants
@@ -8,6 +10,9 @@ from .. import bl_info
 
 # Add-on name
 VFV_ADDON_NAME = bl_info.get('name')
+
+# Point cloud vector value attribute name
+VFV_ATTR_VEC = 'value'
 
 # Point cloud vector value attribute name
 VFV_ATTR_VEC = 'value'
@@ -27,9 +32,26 @@ VFV_NODE_GROUPS = {}
 # ~~~~~~~~~~~~~~~~~~~~
 
 def get_this_addon():
-	mods = [m for m in addon_utils.modules() if m.bl_info.get('name') == VFV_ADDON_NAME]
-	if len(mods) == 0:
-		raise Error(f'Could not find addon "{VFV_ADDON_NAME}", even though that\'s what\' running this')
-	if len(mods) > 1:
-		warnings.warn(f'When searching for addon "{VFV_ADDON_NAME}" found more than one ({len(m)}), choosing the first')
-	return mods[0]
+    mods = [m for m in addon_utils.modules() if m.bl_info.get('name') == VFV_ADDON_NAME]
+    if len(mods) == 0:
+        raise Error(f'Could not find addon "{VFV_ADDON_NAME}", even though that\'s what\' running this')
+    if len(mods) > 1:
+        warnings.warn(f'When searching for addon "{VFV_ADDON_NAME}" found more than one ({len(m)}), choosing the first')
+    return mods[0]
+
+def get_pc_vector_field(pc: bpy.types.PointCloud) -> VectorFieldHandler:
+    if not isinstance(pc, bpy.types.PointCloud):
+        return None
+    # attempt to interpret it as a vector field
+    # (this is very low-cost)
+    try:
+        return vfhandler_from_pc_existing(pc)
+    except Exception:
+        return None
+
+def get_obj_vector_field(obj: bpy.types.Object) -> VectorFieldHandler:
+    if not isinstance(obj, bpy.types.Object):
+        return None
+    if not obj.type == 'POINTCLOUD':
+        return None
+    return get_pc_vector_field(obj.data)

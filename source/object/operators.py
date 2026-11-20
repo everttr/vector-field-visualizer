@@ -7,9 +7,12 @@ from ..globals import *
 #       Helpers
 # ~~~~~~~~~~~~~~~~~~~~
 
-def create_vector_field_object(context, pc, grid_visualizer=True):
+def create_vector_field_object(context, pc: bpy.types.PointCloud, dims, grid_visualizer: bool=True) -> bpy.types.Object:
+    # Set custom properties as required
+    vfhandler_from_pc_new(pc, dims)
+
     # create & place new object linked with created data
-    obj = bpy.data.objects.new("Vector Field", pc)
+    obj = bpy.data.objects.new('Vector Field', pc)
     context.scene.collection.objects.link(obj)
 
     if grid_visualizer:
@@ -23,13 +26,15 @@ def create_vector_field_object(context, pc, grid_visualizer=True):
     obj.select_set(True)
     context.view_layer.objects.active = obj
 
+    return obj
+
 # ~~~~~~~~~~~~~~~~~~~~
 #      Operations
 # ~~~~~~~~~~~~~~~~~~~~
 
 class AddVectorFieldFromFileOperator(bpy.types.Operator):
     '''Add a vector field object with data loaded from disc'''
-    bl_idname = 'object.vector_field_from_file_add'
+    bl_idname = 'vector_field.vector_field_from_file_add'
     bl_label = 'Add Vector Field (From File)'
     bl_options = {'REGISTER', 'UNDO'}
 
@@ -86,8 +91,16 @@ class AddVectorFieldFromFileOperator(bpy.types.Operator):
                         'Input file\'s first line should start be dimension specifications,'
                         f'instead got "{f'{dimLine[:30]}...' if len(dimLine) > 30 else dimLine}"')
                     return {'CANCELLED'}
-                totalsize = np.prod(size)
+                if len(size) < 2 or len(size) > 3:
+                    self.report({'ERROR', 'ERROR_INVALID_INPUT', 'OPERATOR'},
+                        'Input file should specify either 2 or 3 dimensions,'
+                        f'instead got {len(size)}')
+                    return {'CANCELLED'}
                 dim = len(size)
+                totalsize = np.prod(size)
+                # make <3D sizes 3D just for convenience
+                while len(size) < 3:
+                    size.append(1)
 
                 # parse all the individual vectors
                 data = np.zeros((totalsize, dim))
@@ -122,13 +135,13 @@ class AddVectorFieldFromFileOperator(bpy.types.Operator):
         pc.resize(totalsize)
         for x in range(size[0]):
             for y in range(size[1]):
-                for z in range(size[2]) if len(size) >= 2 else {0}:
-                    i = x + y * size[1] + (z * size[1] * size[2] if len(size) >= 2 else 0)
+                for z in range(size[2]):
+                    i = x + y * size[1] + z * size[1] * size[2]
                     point = pc.points[i]
                     point.co = mathutils.Vector( \
                         [x / (size[0] - 1) * self.world_size[0], \
                          y / (size[1] - 1) * self.world_size[1], \
-                         z / (size[2] - 1) * self.world_size[2] if len(size) >= 2 else 0] \
+                         z / (size[2] - 1) * self.world_size[2]] \
                          )
                     point.radius = 0.1 # just so density is visible at a normal scale
                     attr.data[i].vector = mathutils.Vector( \
@@ -137,7 +150,7 @@ class AddVectorFieldFromFileOperator(bpy.types.Operator):
                          data[i,2] * self.vec_scale[2]] \
                          )
 
-        create_vector_field_object(context, pc)
+        create_vector_field_object(context, pc, dims=size)
 
         # leave with a bow
         self.report({'INFO', 'OPERATOR'},
@@ -161,7 +174,7 @@ class AddVectorFieldFromFileOperator(bpy.types.Operator):
 
 class AddVectorFieldRandomOperator(bpy.types.Operator):
     '''Add a new vector field object with randomized values'''
-    bl_idname = 'object.vector_field_random_add'
+    bl_idname = 'vector_field.vector_field_random_add'
     bl_label = 'Add Vector Field (Random)'
     bl_options = {'REGISTER', 'UNDO'}
 
@@ -208,7 +221,9 @@ class AddVectorFieldRandomOperator(bpy.types.Operator):
 
     def execute(self, context):
         # initialize/setup some vars
-        totalsize = self.dim1 * self.dim2 * self.dim3 if self.dim_count >= 2 else 0
+        size = [self.dim1, self.dim2, self.dim3]
+        size[self.dim_count:] = 1
+        totalsize = np.prod(size)
 
         # create vector field (point cloud)
         import random
@@ -218,15 +233,13 @@ class AddVectorFieldRandomOperator(bpy.types.Operator):
         pc.resize(totalsize)
         for x in range(self.dim1):
             for y in range(self.dim2):
-                for z in range(self.dim3) if self.dim_count >= 2 else {0}:
-                    i = x + y * self.dim2 \
-                        + (z * self.dim2 * self.dim3 if self.dim_count >= 2 else 0)
+                for z in range(self.dim3):
+                    i = x + y * self.dim2 + z * self.dim2 * self.dim3
                     point = pc.points[i]
                     point.co = mathutils.Vector( \
                         [x / (self.dim1 - 1) * self.world_size[0], \
                          y / (self.dim2 - 1) * self.world_size[1], \
-                         z / (self.dim3 - 1) \
-                            * self.world_size[2] if self.dim_count >= 2 else 0] \
+                         z / (self.dim3 - 1) * self.world_size[2]] \
                          )
                     point.radius = 0.1 # just so density is visible at a normal scale
                     # ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -238,7 +251,7 @@ class AddVectorFieldRandomOperator(bpy.types.Operator):
                          random.uniform(-1, 1)] \
                          )
 
-        create_vector_field_object(context, pc)
+        create_vector_field_object(context, pc, dims=size)
 
         return {'FINISHED'}
 
@@ -250,7 +263,7 @@ class AddVectorFieldRandomOperator(bpy.types.Operator):
         layout = self.layout
         layout.operator_context = 'INVOKE_REGION_WIN'
 
-        dim_header, dim_body = layout.panel('object.vector_field_random_add.dim_props')
+        dim_header, dim_body = layout.panel(self.bl_idname + 'dim_props')
         dim_header.label(text='Dimensions')
         dim_body.prop(self, 'dim_count')
         if self.dim_count >= 1:
@@ -260,11 +273,11 @@ class AddVectorFieldRandomOperator(bpy.types.Operator):
         if self.dim_count >= 3:
             dim_body.prop(self, 'dim3')
 
-        obj_header, obj_body = layout.panel('object.vector_field_random_add.obj_props')
+        obj_header, obj_body = layout.panel(self.bl_idname + 'obj_props')
         obj_header.label(text='Object Properties')
         obj_body.prop(self, 'world_size')
 
-        rand_header, rand_body = layout.panel('object.vector_field_random_add.rand_props')
+        rand_header, rand_body = layout.panel(self.bl_idname + 'rand_props')
         rand_header.label(text='Random Properties')
         rand_body.label(text='[to be implemented!]')
 
@@ -280,8 +293,8 @@ class VIEW3D_MT_vector_field_add(bpy.types.Menu):
     def draw(self, context):
         layout = self.layout
         layout.operator_context = 'INVOKE_REGION_WIN'
-        oper = layout.operator('object.vector_field_from_file_add', text='From File', icon='IMPORT')
-        oper = layout.operator('object.vector_field_random_add', text='Random', icon='SEQ_HISTOGRAM')
+        oper = layout.operator(AddVectorFieldFromFileOperator.bl_idname, text='From File', icon='IMPORT')
+        oper = layout.operator(AddVectorFieldRandomOperator.bl_idname, text='Random', icon='SEQ_HISTOGRAM')
 
 def add_menu_func(self, context):
     layout = self.layout
