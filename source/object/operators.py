@@ -222,7 +222,8 @@ class AddVectorFieldRandomOperator(bpy.types.Operator):
     def execute(self, context):
         # initialize/setup some vars
         size = [self.dim1, self.dim2, self.dim3]
-        size[self.dim_count:] = 1
+        for i in range(self.dim_count, len(size)):
+            size[i] = 1
         totalsize = np.prod(size)
 
         # create vector field (point cloud)
@@ -234,7 +235,7 @@ class AddVectorFieldRandomOperator(bpy.types.Operator):
         for x in range(self.dim1):
             for y in range(self.dim2):
                 for z in range(self.dim3):
-                    i = x + y * self.dim2 + z * self.dim2 * self.dim3
+                    i = x + y * self.dim1 + z * self.dim1 * self.dim2
                     point = pc.points[i]
                     point.co = mathutils.Vector( \
                         [x / (self.dim1 - 1) * self.world_size[0], \
@@ -263,7 +264,7 @@ class AddVectorFieldRandomOperator(bpy.types.Operator):
         layout = self.layout
         layout.operator_context = 'INVOKE_REGION_WIN'
 
-        dim_header, dim_body = layout.panel(self.bl_idname + 'dim_props')
+        dim_header, dim_body = layout.panel(self.bl_idname + '_dim_props')
         dim_header.label(text='Dimensions')
         dim_body.prop(self, 'dim_count')
         if self.dim_count >= 1:
@@ -273,11 +274,11 @@ class AddVectorFieldRandomOperator(bpy.types.Operator):
         if self.dim_count >= 3:
             dim_body.prop(self, 'dim3')
 
-        obj_header, obj_body = layout.panel(self.bl_idname + 'obj_props')
+        obj_header, obj_body = layout.panel(self.bl_idname + '_obj_props')
         obj_header.label(text='Object Properties')
         obj_body.prop(self, 'world_size')
 
-        rand_header, rand_body = layout.panel(self.bl_idname + 'rand_props')
+        rand_header, rand_body = layout.panel(self.bl_idname + '_rand_props')
         rand_header.label(text='Random Properties')
         rand_body.label(text='[to be implemented!]')
 
@@ -286,6 +287,7 @@ class AddVectorFieldRandomOperator(bpy.types.Operator):
 # ~~~~~~~~~~~~~~~~~~~~
 
 class VIEW3D_MT_vector_field_add(bpy.types.Menu):
+    '''Contains operators by which vector field objects can be created'''
     bl_idname = 'VIEW3D_MT_vector_field_add'
     bl_label = 'From File'
     bl_icon = 'FILE_VOLUME'
@@ -321,7 +323,6 @@ def register_operators():
     bpy.types.VIEW3D_MT_add.append(add_menu_func)
 
 def unregister_operators():
-    from bpy.utils import unregister_class
     for c in classes:
         bpy.utils.unregister_class(c)
 

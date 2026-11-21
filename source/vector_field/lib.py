@@ -102,13 +102,13 @@ class VectorFieldHandler:
 
 def vfhandler_from_pc_new(pc: bpy.types.PointCloud, dims: list[int]) -> VectorFieldHandler:
     '''Sets key properties on a new vector field point cloud (and returns corresponding VectorFieldHandler object)'''
-    vf_prop_is_vf.set_val(pc, True)
-    vf_prop_dimensions.set_val(pc, dims)
+    vf_prop_is_vf.set_value(pc, True)
+    vf_prop_dimensions.set_value(pc, dims)
     return VectorFieldHandler(pc, dims)
 
 def vfhandler_from_pc_existing(pc: bpy.types.PointCloud) -> VectorFieldHandler:
     """Creates a VectorFieldHandler object from an existing point cloud's custom properties"""
-    if not vf_prop_is_vf.get_val(pc):
+    if not vf_prop_is_vf.get_value(pc):
         raise Error('Point cloud cannot be interpreted as vector field; it isn\'t one')
-    dims = vf_prop_dimensions.get_val(pc)
+    dims = vf_prop_dimensions.get_value(pc)
     return VectorFieldHandler(pc, dims)

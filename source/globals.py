@@ -31,6 +31,10 @@ VFV_NODE_GROUPS = {}
 #      Functions
 # ~~~~~~~~~~~~~~~~~~~~
 
+def clear_resource_links():
+    '''Clears any persistent references after a new file is loaded'''
+    VFV_NODE_GROUPS.clear()
+
 def get_this_addon():
     mods = [m for m in addon_utils.modules() if m.bl_info.get('name') == VFV_ADDON_NAME]
     if len(mods) == 0:

@@ -17,6 +17,8 @@ class StreamlineGenPair:
 def create_streamline_object(context, genpair: StreamlineGenPair, select: bool=True) -> bpy.types.Object:
     # create & parent new object linked with created data
     s_obj = bpy.data.objects.new(f'{genpair.obj.name} Streamline Viz', genpair.curve)
+    for collection in genpair.obj.users_collection:
+        collection.objects.link(s_obj)
     s_obj.parent = genpair.obj # this copies the transform!
 
     # select & set active only this one
@@ -35,7 +37,7 @@ def create_streamline_objects(context, genpairs: list[StreamlineGenPair]) -> lis
         selected.select_set(False)
     for obj in objs:
         obj.select_set(True)
-    context.view_layer.objects.active = None
+    # context.view_layer.objects.active = None
 
     return objs
 
@@ -64,7 +66,7 @@ class CreateStaticStreamlines(bpy.types.Operator):
         )
 
     @classmethod
-    def poll(cls, context):
+    def poll(cls, context) -> bool:
         # must be in object mode
         if context.mode != 'OBJECT':
             return False
@@ -78,26 +80,19 @@ class CreateStaticStreamlines(bpy.types.Operator):
         return True
 
     def execute(self, context):
-        vfs = list[VectorFieldHandler]
+        obj = context.active_object
+        vf = get_obj_vector_field(obj)
 
-        # get all valid vector fields from selected objects
-        for obj in context.selected_objects:
-            vf = get_obj_vector_field(obj)
-            if not vf:
-                failed = True
-                self.report({'ERROR', 'ERROR_INVALID_INPUT', 'OPERATOR'},
-                    f'Selected object "{obj.name}" is not a vector field (point cloud)')
-                return {'CANCELLED'}
-            vfs.append(vf)
+        # fail if vector field invalid
+        if not vf:
+            failed = True
+            self.report({'ERROR', 'ERROR_INVALID_INPUT', 'OPERATOR'},
+                f'Selected object "{obj.name}" is not a vector field (point cloud)')
+            return {'CANCELLED'}
 
-        # make the corresponding streamlines out of them
-        s_curves = []
-        for obj, vf in zip(context.selected_objects, vfs):
-            s_curves.append(StreamlineGenPair(
-                obj,
-                generate_static(vf, seed_count=self.seed_count, step_size=self.step_size, name=obj.name)
-            ))
-        create_streamline_objects(context, s_curves)
+        # make the corresponding streamlines
+        s_curve = generate_static(vf, seed_count=self.seed_count, step_size=self.step_size, name=obj.name)
+        create_streamline_object(context, StreamlineGenPair(obj, s_curve))
 
         return {'FINISHED'}
 
@@ -105,27 +100,40 @@ class CreateStaticStreamlines(bpy.types.Operator):
 #        Menus
 # ~~~~~~~~~~~~~~~~~~~~
 
-class VIEW3D_PT_create_streamlines(bpy.types.Panel):
-    bl_idname = 'VIEW3D_PT_create_streamlines'
-    bl_label = 'Streamline Creation'
-    bl_space_type = 'VIEW_3D'
-    bl_region_type = 'UI'
-    bl_context = 'object'
+class VIEW3D_PT_streamline_management(bpy.types.Panel):
+    '''Allows management of the streamline visualizations of vector fields'''
+    bl_idname = 'VIEW3D_PT_streamline_management'
+    bl_label = 'Streamline Management'
+    bl_space_type = 'PROPERTIES'
+    bl_region_type = 'WINDOW'
+    bl_context = 'data'
+    bl_icon = 'FORCE_TURBULENCE' # or: FORCE_FORCE, INDIRECT_ONLY_OFF, UV_SYNC_SELECT
+
+    @classmethod
+    def poll(cls, context) -> bool:
+        obj = context.active_object
+        if not obj:
+            return False
+        if not get_obj_vector_field(obj):
+            return False
+        return True
 
     def draw(self, context):
         layout = self.layout
-        layout.operator_context = 'INVOKE_REGION_WIN'
-        layout.operator(CreateStaticStreamlines.bl_idname, text='Basic (Static, CPU)')
+        obj = context.active_object
 
-def sidebar_menu_func(self, context):
-    layout = self.layout
-    layout.operator_context = 'INVOKE_REGION_WIN'
-    layout.label(text='Streamline Visualization Tools')
-    layout.separator()
-    layout.panel('VIEW3D_PT_create_streamlines')
-    # ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-    # todo: fix this! Layout panels can not be used in this context!
-    # ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+        c_header, c_body = layout.panel(self.bl_idname + '_creation')
+        c_header.label(text='Creation')
+        c_ops = c_body.column(align=True)
+        c_ops.operator(CreateStaticStreamlines.bl_idname, text='Basic (Static, CPU)')
+        c_ops.operator(CreateStaticStreamlines.bl_idname, text='Basic 2 (Static, CPU)')
+
+        layout.separator()
+        e_header, e_body = layout.panel(self.bl_idname + '_manage')
+        e_header.label(text='Manage Existing')
+        e_list = e_body.column(align=True)
+        e_body.label(text='(to be implemented!)')
+        # todo: get child streamline visualizations and allow regenerating them, etc.
 
 # ~~~~~~~~~~~~~~~~~~~~
 #     Registration
@@ -133,18 +141,13 @@ def sidebar_menu_func(self, context):
 
 classes = [
     CreateStaticStreamlines,
-    VIEW3D_PT_create_streamlines,
+    VIEW3D_PT_streamline_management,
 ]
 
 def register_operators():
     for c in classes:
         bpy.utils.register_class(c)
 
-    bpy.types.VIEW3D_MT_editor_menus.append(sidebar_menu_func)
-
 def unregister_operators():
-    from bpy.utils import unregister_class
     for c in classes:
         bpy.utils.unregister_class(c)
-
-    bpy.types.VIEW3D_MT_editor_menus.remove(sidebar_menu_func)

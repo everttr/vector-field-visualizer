@@ -17,6 +17,8 @@ def file_loaded(file):
     link_resources()
 
 def link_resources():
+    clear_resource_links()
+
     # get reference to addon dir
     addon_path = Path(get_this_addon().__file__).parent
 
@@ -36,8 +38,11 @@ def link_resources():
         # load all relevant resources in the library .blend
         for inner_path, api_path, our_dict, objects in resource_pairs:
             for object_name in objects:
+                api_data = bpy.data.path_resolve(api_path)
+                obj_key = (object_name, str(library_path))
                 # abort if resource is already loaded
-                if (object_name, str(library_path)) in bpy.data.path_resolve(api_path):
+                if obj_key in api_data:
+                    our_dict[object_name] = api_data[obj_key]
                     continue
 
                 # if all checks passed, load from library object by object
@@ -50,7 +55,7 @@ def link_resources():
                 )
 
                 # then add it to our own dictionary so we can reference the right one!
-                our_dict[object_name] = bpy.data.path_resolve(api_path)[object_name, str(library_path)]
+                our_dict[object_name] = api_data[obj_key]
 
 def register():
     # libraries are linked per-open file,
