@@ -28,6 +28,26 @@ def create_vector_field_object(context, pc: bpy.types.PointCloud, size: tuple[in
 
     return obj
 
+def set_vector_field_attributes(pc: bpy.types.PointCloud, data: np.ndarray, size: tuple[int], world_size: tuple[float]) -> None:
+    # point coordinate grid
+    # this horrible expression below just creates a 3D grid... why's there no simple function?
+    coords = np.array(
+        np.meshgrid(
+            np.linspace(0, world_size[0], size[0], dtype=np.float32),
+            np.linspace(0, world_size[1], size[1], dtype=np.float32),
+            np.linspace(0, world_size[2], size[2], dtype=np.float32),
+            indexing='ij'
+        )
+    ).T.reshape((-1, 3))
+    linear_coords = coords.reshape((-1))
+    pc.points.foreach_set('co', linear_coords)
+    # apply a smaller radius just so density is visible at a normal scale
+    radii = np.full_like(linear_coords, 0.1, dtype=np.float32)
+    pc.points.foreach_set('radius', radii)
+    # the vector data itself
+    linear_data = data.reshape((-1))
+    pc.attributes[VFV_ATTR_VEC].data.foreach_set('vector', linear_data)
+
 # ~~~~~~~~~~~~~~~~~~~~
 #      Operations
 # ~~~~~~~~~~~~~~~~~~~~
@@ -98,12 +118,9 @@ class AddVectorFieldFromFileOperator(bpy.types.Operator):
                     return {'CANCELLED'}
                 dim = len(size)
                 totalsize = np.prod(size)
-                # make <3D sizes 3D just for convenience
-                while len(size) < 3:
-                    size.append(1)
 
                 # parse all the individual vectors
-                data = np.zeros((totalsize, dim))
+                data = np.zeros((totalsize, dim), dtype=np.float32)
                 for i in range(totalsize):
                     line = f.readline()
                     if not line:
@@ -129,28 +146,25 @@ class AddVectorFieldFromFileOperator(bpy.types.Operator):
                     f'File type "{self.file_path[self.file_path.rfind('.'):]}" unsupported')
                 return {'CANCELLED'}
 
+        # scale data
+        vec_scale = list(self.vec_scale)
+        data *= vec_scale[:len(size)]
+
+        # if 2D, convert to 3D
+        world_size = list(self.world_size)
+        if len(size) == 2:
+            size = size + (1,)
+            data = np.hstack((data, np.zeros((totalsize, 1), dtype=np.float32)))
+            world_size[2] = 0
+
         # create vector field (point cloud)
         pc = bpy.data.pointclouds.new("Vector Field Data")
-        attr = pc.attributes.new(VFV_ATTR_VEC, type='FLOAT_VECTOR', domain='POINT')
+        pc.attributes.new(VFV_ATTR_VEC, type='FLOAT_VECTOR', domain='POINT')
         pc.resize(totalsize)
-        for x in range(size[0]):
-            for y in range(size[1]):
-                for z in range(size[2]):
-                    i = x + y * size[1] + z * size[1] * size[2]
-                    point = pc.points[i]
-                    point.co = mathutils.Vector( \
-                        [x / (size[0] - 1) * self.world_size[0], \
-                         y / (size[1] - 1) * self.world_size[1], \
-                         z / (size[2] - 1) * self.world_size[2]] \
-                         )
-                    point.radius = 0.1 # just so density is visible at a normal scale
-                    attr.data[i].vector = mathutils.Vector( \
-                        [data[i,0] * self.vec_scale[0], \
-                         data[i,1] * self.vec_scale[1], \
-                         data[i,2] * self.vec_scale[2]] \
-                         )
+        set_vector_field_attributes(pc, data, size, world_size)
 
-        create_vector_field_object(context, pc, size=size, dims=tuple(self.world_size))
+        # create scene object
+        create_vector_field_object(context, pc, size=size, dims=tuple(world_size))
 
         # leave with a bow
         self.report({'INFO', 'OPERATOR'},
@@ -221,39 +235,41 @@ class AddVectorFieldRandomOperator(bpy.types.Operator):
 
     def execute(self, context):
         # initialize/setup some vars
-        size = (self.dim1, self.dim2, self.dim3)
+        size = [self.dim1, self.dim2, self.dim3]
         for i in range(self.dim_count, len(size)):
             size[i] = 1
+        size = tuple(size)
         totalsize = np.prod(size)
 
-        # create vector field (point cloud)
-        import random
-        random.seed()
-        pc = bpy.data.pointclouds.new("Vector Field Data")
-        attr = pc.attributes.new(VFV_ATTR_VEC, type='FLOAT_VECTOR', domain='POINT')
-        pc.resize(totalsize)
-        for x in range(self.dim1):
-            for y in range(self.dim2):
-                for z in range(self.dim3):
+        # generate random vector values
+        rng = np.random.default_rng()
+        data = np.zeros((totalsize, 3))
+        for x in range(size[0]):
+            for y in range(size[1]):
+                for z in range(size[2]):
                     i = x + y * self.dim1 + z * self.dim1 * self.dim2
-                    point = pc.points[i]
-                    point.co = mathutils.Vector( \
-                        [x / (self.dim1 - 1) * self.world_size[0], \
-                         y / (self.dim2 - 1) * self.world_size[1], \
-                         z / (self.dim3 - 1) * self.world_size[2]] \
-                         )
-                    point.radius = 0.1 # just so density is visible at a normal scale
                     # ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
                     # TODO: implement actual noise!
                     # ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-                    attr.data[i].vector = mathutils.Vector( \
-                        [random.uniform(-1, 1), \
-                         random.uniform(-1, 1), \
-                         random.uniform(-1, 1)] \
-                         )
+                    data[i] = rng.uniform(-1, 1, size=3)
 
-        create_vector_field_object(context, pc, size=size, dims=tuple(self.world_size))
+        # zero out any flat dimensions (usually just last one for 2D)
+        world_size = list(self.world_size)
+        for i in range(len(size)):
+            if size[i] <= 1:
+                data[:, i] *= 0
+                world_size[i] = 0
 
+        # create vector field (point cloud)
+        pc = bpy.data.pointclouds.new("Vector Field Data")
+        attr = pc.attributes.new(VFV_ATTR_VEC, type='FLOAT_VECTOR', domain='POINT')
+        pc.resize(totalsize)
+        set_vector_field_attributes(pc, data, size, world_size)
+
+        # create scene object
+        create_vector_field_object(context, pc, size=size, dims=tuple(world_size))
+
+        # meander offstage
         return {'FINISHED'}
 
     def invoke(self, context, event):

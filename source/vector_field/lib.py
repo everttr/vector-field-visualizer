@@ -149,6 +149,11 @@ class VectorFieldHandler:
         self.size = size
         self.dims = dims
 
+    def can_create_streamlines(self) -> bool:
+        # can be visualized if it exists and has at least 2 real dimensions dimensions
+        return ((self.pc is not None)
+            and (np.sum(np.array(self.size)>1) >= 2))
+
     def get_bounds(self) -> tuple[npt.ArrayLike, npt.ArrayLike]:
         '''Returns (min, max) of local bounding box of vector field'''
         bounds_min = self.pc.points[0].co
@@ -170,9 +175,11 @@ class VectorFieldHandler:
         vf_data = np.zeros((len(self.pc.points) * 3), dtype=np.float32)
         attr.data.foreach_get('vector', vf_data)
         vf_data = vf_data.reshape(self.size + (3,))
+        no_zeros_dims = np.array(self.dims)
+        no_zeros_dims[no_zeros_dims==0] = 1
         return VectorFieldDataWrangler(
             vf_data,
-            to_pointspace=np.divide(np.array(self.size) - 1, self.dims))
+            to_pointspace=np.divide(np.array(self.size) - 1, no_zeros_dims))
 
 # ~~~~~~~~~~~~~~~~~~~~
 #      Functions

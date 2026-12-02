@@ -4,6 +4,9 @@
 # Testing directory
 vector_field_testing/
 
+# My own todo list (doesn't need to be private but I guess it is now)
+todo.md
+
 # Byte-compiled / optimized / DLL files
 __pycache__/
 *.py[codz]

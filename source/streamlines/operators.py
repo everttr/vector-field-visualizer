@@ -78,10 +78,12 @@ class CreateStaticStreamlines(bpy.types.Operator):
         # must have nonempty selection
         if len(context.selected_objects) == 0:
             return False
-        # all selected objects must be vector fields
-        for obj in context.selected_objects:
-            if not get_obj_vector_field(obj):
-                return False
+        # active object must be a valid vector field
+        vf = get_obj_vector_field(context.view_layer.objects.active)
+        if vf is None:
+            return False
+        if not vf.can_create_streamlines():
+            return False
         return True
 
     def execute(self, context):
@@ -93,6 +95,11 @@ class CreateStaticStreamlines(bpy.types.Operator):
             failed = True
             self.report({'ERROR', 'ERROR_INVALID_INPUT', 'OPERATOR'},
                 f'Selected object "{obj.name}" is not a vector field (point cloud)')
+            return {'CANCELLED'}
+        if not vf.can_create_streamlines():
+            failed = True
+            self.report({'ERROR', 'ERROR_INVALID_INPUT', 'OPERATOR'},
+                f'Selected vector field "{vf.pc.name}" cannot be visualized with streamlines')
             return {'CANCELLED'}
 
         # make the corresponding streamlines
