@@ -51,6 +51,11 @@ class CreateStaticStreamlines(bpy.types.Operator):
     bl_label = 'Create Streamlines (Static)'
     bl_options = {'REGISTER', 'UNDO'}
 
+    seed: bpy.props.IntProperty(
+        name='Random Seed',
+        description='Seed for random number generator (0 for random)',
+        default=0,
+        )
     seed_count: bpy.props.IntProperty(
         name='Seed Count',
         description='Number of streamlines to seed',
@@ -64,10 +69,11 @@ class CreateStaticStreamlines(bpy.types.Operator):
         min=0.00001,
         precision=3,
         )
-    seed: bpy.props.IntProperty(
-        name='Seed',
-        description='Seed for random number generator (0 for random)',
-        default=0,
+    max_steps: bpy.props.IntProperty(
+        name='Maximum Steps',
+        description='Maximum number of steps a streamline can simulate in either direction',
+        default=200,
+        min=1,
         )
 
     @classmethod
@@ -108,10 +114,27 @@ class CreateStaticStreamlines(bpy.types.Operator):
             seed_count=self.seed_count,
             step_size=self.step_size,
             seed=None if self.seed == 0 else self.seed,
+            iter_limit=self.max_steps,
             name=obj.name)
         create_streamline_object(context, StreamlineGenPair(obj, s_curve))
 
         return {'FINISHED'}
+
+    def invoke(self, context, event):
+        wm = context.window_manager
+        return wm.invoke_props_dialog(self)
+
+    def draw(self, context):
+        layout = self.layout
+        layout.operator_context = 'INVOKE_REGION_WIN'
+
+        layout.label(text='Seeding')
+        layout.prop(self, 'seed')
+        layout.prop(self, 'seed_count')
+        layout.separator()
+        layout.label(text='Streamline Sim')
+        layout.prop(self, 'step_size')
+        layout.prop(self, 'max_steps')
 
 # ~~~~~~~~~~~~~~~~~~~~
 #        Menus
@@ -143,7 +166,6 @@ class VIEW3D_PT_streamline_management(bpy.types.Panel):
         c_header.label(text='Creation')
         c_ops = c_body.column(align=True)
         c_ops.operator(CreateStaticStreamlines.bl_idname, text='Basic (Static, CPU)')
-        c_ops.operator(CreateStaticStreamlines.bl_idname, text='Basic 2 (Static, CPU)')
 
         layout.separator()
         e_header, e_body = layout.panel(self.bl_idname + '_manage')

@@ -105,7 +105,7 @@ def generate(
         seed_count: int,
         step_size: float,
         seed: int=None,
-        iter_hard_limit: int=500,
+        iter_limit: int=200,
         name: str='Vector Field'
         ) -> bpy.types.Curve:
     # cache all data for quicker access
@@ -130,7 +130,7 @@ def generate(
             print(f'seed point {i}: {p}')
         # forward pass
         forward = [p]
-        for _ in range(iter_hard_limit):
+        for _ in range(iter_limit):
             vec, ends = _iter_step(forward[-1], iter_data)
             if vec is not None:
                 forward.append(vec)
@@ -138,7 +138,7 @@ def generate(
                 break
         # backwards pass
         backward = [p]
-        for _ in range(iter_hard_limit):
+        for _ in range(iter_limit):
             vec, ends = _iter_step(backward[-1], iter_data)
             if vec is not None:
                 backward.append(vec)
