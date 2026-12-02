@@ -116,18 +116,18 @@ class VectorFieldDataWrangler:
         self.to_pointspace = to_pointspace
 
     def __linear(self, point: npt.ArrayLike, i1: int, i2: int, j: int, k: int) -> npt.ArrayLike:
-        return (self.tensor[i1, j, k] * (i2 - point[0])
-              + self.tensor[i2, j, k] * (point[0] - i1))
+        t = i2 - point[0]
+        return (self.tensor[i1, j, k] * t
+              + self.tensor[i2, j, k] * (1 - t))
 
     def __bilinear(self, point: npt.ArrayLike, i1: int, i2: int, j1: int, j2: int, k: int) -> npt.ArrayLike:
-        return (self.__linear(point, i1, i2, j1, k) * (j2 - point[1])
-              * self.__linear(point, i1, i2, j2, k) * (point[1] - j1))
+        t = j2 - point[1]
+        return (self.__linear(point, i1, i2, j1, k) * t
+              + self.__linear(point, i1, i2, j2, k) * (1 - t))
 
     def sample_trilinear(self, coord: npt.ArrayLike) -> npt.ArrayLike:
         '''Tri-linearly interpolates vector value between nearby points'''
         point = np.multiply(coord, self.to_pointspace)
-        neighbours = np.zeros((2,2,2,3), dtype=np.float32)
-        weights = np.zeros((2,2,2), dtype=np.float32)
         max_indices = np.subtract(self.tensor.shape, 1)
         i1 = max(0, min(max_indices[0], int(point[0])))
         i2 = min(max_indices[0], i1+1)
@@ -135,8 +135,9 @@ class VectorFieldDataWrangler:
         j2 = min(max_indices[1], j1+1)
         k1 = max(0, min(max_indices[2], int(point[2])))
         k2 = min(max_indices[2], k1+1)
-        return (self.__bilinear(point, i1, i2, j1, j2, k1) * (k2 - point[2])
-              + self.__bilinear(point, i1, i2, j1, j2, k2) * (point[2] - k1))
+        t = k2 - point[2]
+        return (self.__bilinear(point, i1, i2, j1, j2, k1) * t
+              + self.__bilinear(point, i1, i2, j1, j2, k2) * (1 - t))
 
 class VectorFieldHandler:
     pc: bpy.types.PointCloud
@@ -169,7 +170,9 @@ class VectorFieldHandler:
         vf_data = np.zeros((len(self.pc.points) * 3), dtype=np.float32)
         attr.data.foreach_get('vector', vf_data)
         vf_data = vf_data.reshape(self.size + (3,))
-        return VectorFieldDataWrangler(vf_data, to_pointspace=np.divide(self.size, self.dims))
+        return VectorFieldDataWrangler(
+            vf_data,
+            to_pointspace=np.divide(np.array(self.size) - 1, self.dims))
 
 # ~~~~~~~~~~~~~~~~~~~~
 #      Functions

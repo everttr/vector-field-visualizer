@@ -8,9 +8,9 @@ from ..vector_field.lib import *
 ###################################################
 ###################################################
 # todo:
-# - seeding seems to be wrong? doesn't span full dimensions
-# - boundary clipping is bugged; usually selects incorrect intersection
+# - change creation operators to also use foreach_set()
 # - create invoke/draw functions for corresponding operator (i.e. wm.invoke_props_dialog)
+# - change a bunch of default variables based on vf's spatial dimensions (e.g. vis geo nodes size)
 # - then, move it to the GPU! compute documentation seems
 #   to be lacking but here it is: https://docs.blender.org/api/current/gpu.compute.html
 ###################################################
@@ -22,6 +22,23 @@ __all__ = [
 
 # threshold to consider a vector field's value as 0 (AKA it's a singularity and we have to stop there)
 SINGULARITY_THRESH = 1e-12
+DEBUG_PRINTING = False
+
+def _iter_step_debug(
+        prev: npt.ArrayLike,
+        vf_data: VectorFieldDataWrangler,
+        step_size: float,
+        bounds_min: npt.ArrayLike,
+        bounds_max: npt.ArrayLike
+        ) -> tuple[npt.ArrayLike, bool]:
+    '''For debugging trilinear sampling, each streamline is only 3 points'''
+    curr = prev.copy()
+    vec = vf_data.sample_trilinear(curr)
+    norm = np.linalg.norm(vec)
+    if norm == 0:
+        return None, True
+    curr += vec * 2.5
+    return curr, True
 
 def _iter_step(
         prev: npt.ArrayLike,
@@ -40,6 +57,8 @@ def _iter_step(
     # end & clip vector if we've exceeded bounds
     if np.any(curr<=bounds_min) or np.any(curr>=bounds_max):
         # find which border plane it intersected first and use the point on its edge
+        if DEBUG_PRINTING:
+            print(f'- streamline clipping from {prev} to {curr}')
         to = curr - prev
         # equation of a line: (x - x_0) / x_dir = (y - y_0) / y_dir = (z - z_0) / z_dir
         # so if we know x=x_bound, then:
@@ -69,8 +88,8 @@ def _iter_step(
         b6 = np.array((curr[0] + to[0] * b_val, curr[1] + to[1] * b_val, bounds_max[2]))
 
         # choose plane-intersection with smallest distance to last position
-        bees = [b1, b2, b3, b4, b5, b6]
-        dists = np.linalg.norm(bees, axis=1)
+        bees = np.array((b1, b2, b3, b4, b5, b6))
+        dists = np.linalg.norm(np.subtract(bees, prev), axis=1)
         return bees[np.argmin(dists)], True
     # otherwise, carry on
     return curr, False
@@ -92,6 +111,8 @@ def generate(
     rng = np.random.default_rng(seed)
     for i in range(seed_count):
         p = np.random.uniform(bounds_min, bounds_max, size=3)
+        if DEBUG_PRINTING:
+            print(f'seed point {i}: {p}')
         # forward pass
         forward = [p]
         for _ in range(iter_hard_limit):
@@ -112,11 +133,13 @@ def generate(
         streamline = backward[::-1] + forward[1:]
         if len(streamline) > 1:
             streamlines.append(streamline)
+        elif DEBUG_PRINTING:
+            print(f'- not added, streamline invalid')
 
     # create curve data
     curve = bpy.data.curves.new(f'{name} Static Streamlines', 'CURVE')
     curve.dimensions = '3D'
-    curve.resolution_u = 3
+    curve.resolution_u = 2 # one point of interpolation (really not needed, but the user can change it anyways)
 
     # apply streamlines as splines
     for streamline in streamlines:
