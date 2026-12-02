@@ -1,17 +1,31 @@
 import bpy
-import mathutils
 import numpy as np
 import numpy.typing as npt
+from typing import Iterator
 from ..globals import *
 from ..vector_field.lib import *
+from .lib import *
 
 __all__ = [
-    'generate'
+    'generate_grid_cpu',
+    'generate_random_cpu',
 ]
 
+# ~~~~~~~~~~~~~~~~~~~~
+#        Globals
+# ~~~~~~~~~~~~~~~~~~~~
+
+DEBUG_PRINTING = True
 # threshold to consider a vector field's value as 0 (AKA it's a singularity and we have to stop there)
 SINGULARITY_THRESH = 1e-12
-DEBUG_PRINTING = True
+# threshold to the border to not bother extending a clipped curve
+BOUNDARY_EXTENSION_CLIP_THRESH = 1e-6
+# threshold to consider a dimension to be be zero-width and not draw more than one streamline across it
+ZERO_WIDTH_DIM_THRESH = 1e-10
+
+# ~~~~~~~~~~~~~~~~~~~~
+#       Helpers
+# ~~~~~~~~~~~~~~~~~~~~
 
 class _IterData:
     '''Used for easier repeated passing of arguments'''
@@ -58,7 +72,7 @@ def _iter_step(prev: npt.ArrayLike, iter_data: _IterData) -> tuple[npt.ArrayLike
         return None, True
     curr += vec * (iter_data.step_size / norm)
     # end & clip vector if we've exceeded bounds
-    if np.any(curr<=iter_data.bounds_min) or np.any(curr>=iter_data.bounds_max):
+    if np.any(curr<iter_data.bounds_min) or np.any(curr>iter_data.bounds_max):
         # find which border plane it intersected first and use the point on its edge
         if DEBUG_PRINTING:
             print(f'- streamline clipping from {prev} to {curr}')
@@ -96,18 +110,95 @@ def _iter_step(prev: npt.ArrayLike, iter_data: _IterData) -> tuple[npt.ArrayLike
 
         # choose plane-intersection with smallest distance to last position
         dists = np.linalg.norm(np.subtract(np.array(bees), prev), axis=1)
+        mindist = np.argmin(dists)
+        if dists[mindist] <= BOUNDARY_EXTENSION_CLIP_THRESH:
+            # if the previous point was already on the border enough, don't bother extending it
+            return None, True
         return bees[np.argmin(dists)], True
     # otherwise, carry on
     return curr, False
 
-def generate(
+class _GridIterator:
+    i: int
+    j: int
+    k: int
+    max_i: int
+    max_j: int
+    max_k: int
+    multiplier: np.ndarray
+    addend: np.ndarray
+
+    def __init__(self, size: list[int], bounds_min: npt.ArrayLike, bounds_max: npt.ArrayLike):
+        self.i = 0
+        self.j = 0
+        self.k = 0
+        self.max_i = size[0]
+        self.max_j = size[1]
+        self.max_k = size[2]
+        self.multiplier = np.subtract(bounds_max, bounds_min)
+        self.addend = np.array(bounds_min, copy=True)
+
+    def __iter__(self):
+        return self
+
+    def __next__(self) -> np.ndarray:
+        if self.k >= self.max_k:
+            raise StopIteration
+        self.i += 1
+        if self.i >= self.max_i:
+            self.i = 0
+            self.j += 1
+            if self.j >= self.max_j:
+                self.j = 0
+                self.k += 1
+        return np.add(
+            self.addend,
+            np.multiply(
+                self.multiplier,
+                (
+                    self.i / (self.max_i-1) if self.max_i>1 else 0.5,
+                    self.j / (self.max_j-1) if self.max_j>1 else 0.5,
+                    self.k / (self.max_k-1) if self.max_k>1 else 0.5,
+                )
+            )
+        )
+
+class _RandomIterator:
+    rng: np.random.Generator
+    count: int
+    counter: int
+    low: npt.ArrayLike
+    high: npt.ArrayLike
+
+    def __init__(self, count: int, seed: int, low: npt.ArrayLike, high: npt.ArrayLike):
+        self.rng = np.random.default_rng(seed)
+        self.count = count
+        self.counter = 0
+        self.low = low
+        self.high = high
+
+    def __iter__(self):
+        return self
+
+    def __next__(self) -> np.ndarray:
+        if self.counter >= self.count:
+            raise StopIteration
+        self.counter += 1
+        return self.rng.uniform(self.low, self.high)
+
+# ~~~~~~~~~~~~~~~~~~~~
+#     Big Functions
+# ~~~~~~~~~~~~~~~~~~~~
+
+def _generate(
+        seed_points: Iterator[np.ndarray],
         vf: VectorFieldHandler,
-        seed_count: int,
         step_size: float,
-        seed: int=None,
         iter_limit: int=200,
-        name: str='Vector Field'
+        name: str='Vector Field',
         ) -> bpy.types.Curve:
+    '''Generates simple streamlines from the given seed points'''
+
     # cache all data for quicker access
     bounds_min, bounds_max = vf.get_bounds()
     vf_data = vf.cache_data(VFV_ATTR_VEC)
@@ -121,15 +212,14 @@ def generate(
         boundary_z=vf.size[2] > 1,
         )
 
-    # calculate streamlines
+    # calculate streamlines from given seed points
     streamlines = []
-    rng = np.random.default_rng(seed)
-    for i in range(seed_count):
-        p = np.random.uniform(bounds_min, bounds_max, size=3)
+    for i, p in enumerate(seed_points):
         if DEBUG_PRINTING:
             print(f'seed point {i}: {p}')
         # forward pass
         forward = [p]
+        iter_data.step_size = step_size
         for _ in range(iter_limit):
             vec, ends = _iter_step(forward[-1], iter_data)
             if vec is not None:
@@ -138,6 +228,7 @@ def generate(
                 break
         # backwards pass
         backward = [p]
+        iter_data.step_size = -step_size
         for _ in range(iter_limit):
             vec, ends = _iter_step(backward[-1], iter_data)
             if vec is not None:
@@ -151,26 +242,44 @@ def generate(
         elif DEBUG_PRINTING:
             print(f'- not added, streamline invalid')
 
-    # create curve data
-    curve = bpy.data.curves.new(f'{name} Static Streamlines', 'CURVE')
-    curve.dimensions = '3D'
-    # interpolation of the endpoints can break (auto handles default to origin at edges I believe)
-    curve.resolution_u = 1
-
-    # apply streamlines as splines
-    for streamline in streamlines:
-        # create new spline
-        spline = curve.splines.new('BEZIER')
-        points = spline.bezier_points
-        points.add(len(streamline) - len(points))
-
-        # set positions en masse
-        flattened = np.array(streamline).flatten()
-        points.foreach_set('co', flattened)
-
-        # also need to set handle type... but I'm not sure how to do that efficiently...
-        for i, point in enumerate(points):
-            point.handle_left_type = 'AUTO'
-            point.handle_right_type = 'AUTO'
+    # convert to curve data
+    curve = create_curve_from_streamlines(f'{name} Random', streamlines)
 
     return curve
+
+def generate_grid_cpu(
+        vf: VectorFieldHandler,
+        grid_size: list[int],
+        step_size: float,
+        iter_limit: int=200,
+        name: str='Vector Field'
+        ) -> bpy.types.Curve:
+    '''Generates simple streamlines from regular grid points within the bounds'''
+    bounds_min, bounds_max = vf.get_bounds()
+    # squash requested grid axes if there's no room for them
+    for i in range(len(grid_size)):
+        if (bounds_max[i] - bounds_min[i] <= ZERO_WIDTH_DIM_THRESH):
+            grid_size[i] = 1
+    return _generate(
+        seed_points=_GridIterator(grid_size, bounds_min, bounds_max),
+        vf=vf,
+        step_size=step_size,
+        iter_limit=iter_limit,
+        name=name)
+
+def generate_random_cpu(
+        vf: VectorFieldHandler,
+        seed: int,
+        seed_count: int,
+        step_size: float,
+        iter_limit: int=200,
+        name: str='Vector Field'
+        ) -> bpy.types.Curve:
+    '''Generates simple streamlines from random seed points within the bounds'''
+    bounds_min, bounds_max = vf.get_bounds()
+    return _generate(
+        seed_points=_RandomIterator(seed_count, seed, bounds_min, bounds_max),
+        vf=vf,
+        step_size=step_size,
+        iter_limit=iter_limit,
+        name=name)

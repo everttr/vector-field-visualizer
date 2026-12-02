@@ -1,6 +1,5 @@
 import bpy
 import numpy as np
-import mathutils
 from ..globals import *
 
 # ~~~~~~~~~~~~~~~~~~~~

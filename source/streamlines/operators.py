@@ -1,10 +1,17 @@
 import bpy
 from ..globals import *
 from ..vector_field.lib import *
-from .generate_static import generate as generate_static
+from .generate_cpu import *
 
 # ~~~~~~~~~~~~~~~~~~~~
-#        Helpers
+#      Constants
+# ~~~~~~~~~~~~~~~~~~~~
+
+STEP_SIZE_DEFAULT = 0.05
+MAX_STEPS_DEFAULT = 200
+
+# ~~~~~~~~~~~~~~~~~~~~
+#       Helpers
 # ~~~~~~~~~~~~~~~~~~~~
 
 class StreamlineGenPair:
@@ -14,9 +21,9 @@ class StreamlineGenPair:
         self.obj = obj
         self.curve = curve
 
-def create_streamline_object(context, genpair: StreamlineGenPair, select: bool=True) -> bpy.types.Object:
+def create_streamline_object(context, type_name: str, genpair: StreamlineGenPair, select: bool=True) -> bpy.types.Object:
     # create & parent new object linked with created data
-    s_obj = bpy.data.objects.new(f'{genpair.obj.name} Streamlines', genpair.curve)
+    s_obj = bpy.data.objects.new(f'{genpair.obj.name} {type_name} Streamlines', genpair.curve)
     for collection in genpair.obj.users_collection:
         collection.objects.link(s_obj)
     s_obj.parent = genpair.obj # this copies the transform!
@@ -29,8 +36,8 @@ def create_streamline_object(context, genpair: StreamlineGenPair, select: bool=T
         context.view_layer.objects.active = s_obj
     return s_obj
 
-def create_streamline_objects(context, genpairs: list[StreamlineGenPair]) -> list[bpy.types.Object]:
-    objs = [create_streamline_object(context, genpair, select=False) for genpair in genpairs]
+def create_streamline_objects(context, type_name: str, genpairs: list[StreamlineGenPair]) -> list[bpy.types.Object]:
+    objs = [create_streamline_object(context, type_name, genpair, select=False) for genpair in genpairs]
 
     # select only these created (& deselect active)
     for selected in context.selected_objects:
@@ -45,34 +52,30 @@ def create_streamline_objects(context, genpairs: list[StreamlineGenPair]) -> lis
 #      Operations
 # ~~~~~~~~~~~~~~~~~~~~
 
-class CreateStaticStreamlines(bpy.types.Operator):
-    '''Create a static streamline visualization of selected vector field (CPU)'''
-    bl_idname = 'vector_field.streamlines_create_basic_static'
-    bl_label = 'Create Streamlines (Static)'
+class CreateStreamlinesGridCPU(bpy.types.Operator):
+    '''Create a static, grid seeded streamline visualization of active vector field (CPU)'''
+    bl_idname = 'vector_field.streamlines_create_cpu_grid'
+    bl_label = 'Create Grid Streamlines (CPU)'
     bl_options = {'REGISTER', 'UNDO'}
 
-    seed: bpy.props.IntProperty(
-        name='Random Seed',
-        description='Seed for random number generator (0 for random)',
-        default=0,
-        )
-    seed_count: bpy.props.IntProperty(
-        name='Seed Count',
-        description='Number of streamlines to seed',
-        default=40,
+    grid_size: bpy.props.IntVectorProperty(
+        name='Grid Size',
+        description='Dimensions of seed points grid along each axis',
+        default=[4, 4, 4],
         min=1,
+        size=3,
         )
     step_size: bpy.props.FloatProperty(
         name='Step Size',
         description='Size of simulated steps',
-        default=0.05,
+        default=STEP_SIZE_DEFAULT,
         min=0.00001,
         precision=3,
         )
     max_steps: bpy.props.IntProperty(
         name='Maximum Steps',
         description='Maximum number of steps a streamline can simulate in either direction',
-        default=200,
+        default=MAX_STEPS_DEFAULT,
         min=1,
         )
 
@@ -109,14 +112,103 @@ class CreateStaticStreamlines(bpy.types.Operator):
             return {'CANCELLED'}
 
         # make the corresponding streamlines
-        s_curve = generate_static(
-            vf,
-            seed_count=self.seed_count,
+        s_curve = generate_grid_cpu(
+            vf=vf,
+            grid_size=list(self.grid_size),
             step_size=self.step_size,
-            seed=None if self.seed == 0 else self.seed,
             iter_limit=self.max_steps,
             name=obj.name)
-        create_streamline_object(context, StreamlineGenPair(obj, s_curve))
+        create_streamline_object(context, 'Grid', StreamlineGenPair(obj, s_curve))
+
+        return {'FINISHED'}
+
+    def invoke(self, context, event):
+        wm = context.window_manager
+        return wm.invoke_props_dialog(self)
+
+    def draw(self, context):
+        layout = self.layout
+        layout.operator_context = 'INVOKE_REGION_WIN'
+
+        layout.label(text='Seeding')
+        layout.prop(self, 'grid_size')
+        layout.separator()
+        layout.label(text='Streamline Sim')
+        layout.prop(self, 'step_size')
+        layout.prop(self, 'max_steps')
+
+class CreateStreamlinesRandomCPU(bpy.types.Operator):
+    '''Create a static, randomly seeded streamline visualization of active vector field (CPU)'''
+    bl_idname = 'vector_field.streamlines_create_cpu_random'
+    bl_label = 'Create Random Streamlines (CPU)'
+    bl_options = {'REGISTER', 'UNDO'}
+
+    seed: bpy.props.IntProperty(
+        name='Random Seed',
+        description='Seed for random number generator (0 for random)',
+        default=0,
+        )
+    seed_count: bpy.props.IntProperty(
+        name='Seed Count',
+        description='Number of streamlines to seed',
+        default=64,
+        min=1,
+        )
+    step_size: bpy.props.FloatProperty(
+        name='Step Size',
+        description='Size of simulated steps',
+        default=STEP_SIZE_DEFAULT,
+        min=0.00001,
+        precision=3,
+        )
+    max_steps: bpy.props.IntProperty(
+        name='Maximum Steps',
+        description='Maximum number of steps a streamline can simulate in either direction',
+        default=MAX_STEPS_DEFAULT,
+        min=1,
+        )
+
+    @classmethod
+    def poll(cls, context) -> bool:
+        # must be in object mode
+        if context.mode != 'OBJECT':
+            return False
+        # must have nonempty selection
+        if len(context.selected_objects) == 0:
+            return False
+        # active object must be a valid vector field
+        vf = get_obj_vector_field(context.view_layer.objects.active)
+        if vf is None:
+            return False
+        if not vf.can_create_streamlines():
+            return False
+        return True
+
+    def execute(self, context):
+        obj = context.active_object
+        vf = get_obj_vector_field(obj)
+
+        # fail if vector field invalid
+        if not vf:
+            failed = True
+            self.report({'ERROR', 'ERROR_INVALID_INPUT', 'OPERATOR'},
+                f'Selected object "{obj.name}" is not a vector field (point cloud)')
+            return {'CANCELLED'}
+        if not vf.can_create_streamlines():
+            failed = True
+            self.report({'ERROR', 'ERROR_INVALID_INPUT', 'OPERATOR'},
+                f'Selected vector field "{vf.pc.name}" cannot be visualized with streamlines')
+            return {'CANCELLED'}
+
+        # make the corresponding streamlines
+        s_curve = generate_random_cpu(
+            vf=vf,
+            seed=None if self.seed == 0 else self.seed,
+            seed_count=self.seed_count,
+            step_size=self.step_size,
+            iter_limit=self.max_steps,
+            name=obj.name)
+        create_streamline_object(context, 'Random', StreamlineGenPair(obj, s_curve))
 
         return {'FINISHED'}
 
@@ -165,7 +257,8 @@ class VIEW3D_PT_streamline_management(bpy.types.Panel):
         c_header, c_body = layout.panel(self.bl_idname + '_creation')
         c_header.label(text='Creation')
         c_ops = c_body.column(align=True)
-        c_ops.operator(CreateStaticStreamlines.bl_idname, text='Basic (Static, CPU)')
+        c_ops.operator(CreateStreamlinesGridCPU.bl_idname, text='Grid (CPU)')
+        c_ops.operator(CreateStreamlinesRandomCPU.bl_idname, text='Random (CPU)')
 
         layout.separator()
         e_header, e_body = layout.panel(self.bl_idname + '_manage')
@@ -179,7 +272,8 @@ class VIEW3D_PT_streamline_management(bpy.types.Panel):
 # ~~~~~~~~~~~~~~~~~~~~
 
 classes = [
-    CreateStaticStreamlines,
+    CreateStreamlinesRandomCPU,
+    CreateStreamlinesGridCPU,
     VIEW3D_PT_streamline_management,
 ]
 
