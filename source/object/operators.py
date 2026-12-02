@@ -7,9 +7,9 @@ from ..globals import *
 #       Helpers
 # ~~~~~~~~~~~~~~~~~~~~
 
-def create_vector_field_object(context, pc: bpy.types.PointCloud, dims, grid_visualizer: bool=True) -> bpy.types.Object:
+def create_vector_field_object(context, pc: bpy.types.PointCloud, size: tuple[int], dims: tuple[int], grid_visualizer: bool=True) -> bpy.types.Object:
     # Set custom properties as required
-    vfhandler_from_pc_new(pc, dims)
+    vfhandler_from_pc_new(pc, size, dims)
 
     # create & place new object linked with created data
     obj = bpy.data.objects.new('Vector Field', pc)
@@ -85,7 +85,7 @@ class AddVectorFieldFromFileOperator(bpy.types.Operator):
                         f'Input file is empty')
                     return {'CANCELLED'}
                 try:
-                    size = [int(n.strip()) for n in dimLine.split(',', 3)]
+                    size = tuple([int(n.strip()) for n in dimLine.split(',', 3)])
                 except ValueError:
                     self.report({'ERROR', 'ERROR_INVALID_INPUT', 'OPERATOR'},
                         'Input file\'s first line should start be dimension specifications,'
@@ -150,7 +150,7 @@ class AddVectorFieldFromFileOperator(bpy.types.Operator):
                          data[i,2] * self.vec_scale[2]] \
                          )
 
-        create_vector_field_object(context, pc, dims=size)
+        create_vector_field_object(context, pc, size=size, dims=tuple(self.world_size))
 
         # leave with a bow
         self.report({'INFO', 'OPERATOR'},
@@ -221,7 +221,7 @@ class AddVectorFieldRandomOperator(bpy.types.Operator):
 
     def execute(self, context):
         # initialize/setup some vars
-        size = [self.dim1, self.dim2, self.dim3]
+        size = (self.dim1, self.dim2, self.dim3)
         for i in range(self.dim_count, len(size)):
             size[i] = 1
         totalsize = np.prod(size)
@@ -252,7 +252,7 @@ class AddVectorFieldRandomOperator(bpy.types.Operator):
                          random.uniform(-1, 1)] \
                          )
 
-        create_vector_field_object(context, pc, dims=size)
+        create_vector_field_object(context, pc, size=size, dims=tuple(self.world_size))
 
         return {'FINISHED'}
 
@@ -269,10 +269,10 @@ class AddVectorFieldRandomOperator(bpy.types.Operator):
         dim_body.prop(self, 'dim_count')
         if self.dim_count >= 1:
             dim_body.prop(self, 'dim1')
-        if self.dim_count >= 2:
-            dim_body.prop(self, 'dim2')
-        if self.dim_count >= 3:
-            dim_body.prop(self, 'dim3')
+            if self.dim_count >= 2:
+                dim_body.prop(self, 'dim2')
+                if self.dim_count >= 3:
+                    dim_body.prop(self, 'dim3')
 
         obj_header, obj_body = layout.panel(self.bl_idname + '_obj_props')
         obj_header.label(text='Object Properties')

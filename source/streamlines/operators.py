@@ -16,7 +16,7 @@ class StreamlineGenPair:
 
 def create_streamline_object(context, genpair: StreamlineGenPair, select: bool=True) -> bpy.types.Object:
     # create & parent new object linked with created data
-    s_obj = bpy.data.objects.new(f'{genpair.obj.name} Streamline Viz', genpair.curve)
+    s_obj = bpy.data.objects.new(f'{genpair.obj.name} Streamlines', genpair.curve)
     for collection in genpair.obj.users_collection:
         collection.objects.link(s_obj)
     s_obj.parent = genpair.obj # this copies the transform!
@@ -64,6 +64,11 @@ class CreateStaticStreamlines(bpy.types.Operator):
         min=0.00001,
         precision=3,
         )
+    seed: bpy.props.IntProperty(
+        name='Seed',
+        description='Seed for random number generator (0 for random)',
+        default=0,
+        )
 
     @classmethod
     def poll(cls, context) -> bool:
@@ -91,7 +96,12 @@ class CreateStaticStreamlines(bpy.types.Operator):
             return {'CANCELLED'}
 
         # make the corresponding streamlines
-        s_curve = generate_static(vf, seed_count=self.seed_count, step_size=self.step_size, name=obj.name)
+        s_curve = generate_static(
+            vf,
+            seed_count=self.seed_count,
+            step_size=self.step_size,
+            seed=None if self.seed == 0 else self.seed,
+            name=obj.name)
         create_streamline_object(context, StreamlineGenPair(obj, s_curve))
 
         return {'FINISHED'}

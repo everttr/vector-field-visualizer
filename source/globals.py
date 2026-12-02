@@ -14,9 +14,6 @@ VFV_ADDON_NAME = bl_info.get('name')
 # Point cloud vector value attribute name
 VFV_ATTR_VEC = 'value'
 
-# Point cloud vector value attribute name
-VFV_ATTR_VEC = 'value'
-
 # Vector field grid visualizer node group name
 VFV_NG_GRID_VISUALIZER = 'Vector Grid on Points'
 
