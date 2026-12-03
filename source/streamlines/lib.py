@@ -34,6 +34,8 @@ def create_curve_from_streamlines(
         # set positions en masse
         flattened = np.array(streamline).flatten()
         points.foreach_set('co', flattened)
+        points.foreach_set('handle_left', flattened)
+        points.foreach_set('handle_right', flattened)
 
         # also need to set handle type... but I'm not sure how to do that efficiently...
         for i, point in enumerate(points):

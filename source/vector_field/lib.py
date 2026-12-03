@@ -144,7 +144,7 @@ class VectorFieldHandler:
     size: tuple[int]
     dims: tuple[float]
 
-    def __init__(self, pc: bpy.types.PointCloud, size: tuple[int], dims: tuple[int]):
+    def __init__(self, pc: bpy.types.PointCloud, size: tuple[int], dims: tuple[float]):
         self.pc = pc
         self.size = size
         self.dims = dims
@@ -185,7 +185,7 @@ class VectorFieldHandler:
 #      Functions
 # ~~~~~~~~~~~~~~~~~~~~
 
-def vfhandler_from_pc_new(pc: bpy.types.PointCloud, size: tuple[int], dims: tuple[int]) -> VectorFieldHandler:
+def vfhandler_from_pc_new(pc: bpy.types.PointCloud, size: tuple[int], dims: tuple[float]) -> VectorFieldHandler:
     '''Sets key properties on a new vector field point cloud (and returns corresponding VectorFieldHandler object)'''
     vf_prop_is_vf.set_value(pc, True)
     vf_prop_size.set_value(pc, size)

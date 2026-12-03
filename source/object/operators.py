@@ -6,7 +6,7 @@ from ..globals import *
 #       Helpers
 # ~~~~~~~~~~~~~~~~~~~~
 
-def create_vector_field_object(context, pc: bpy.types.PointCloud, size: tuple[int], dims: tuple[int], grid_visualizer: bool=True) -> bpy.types.Object:
+def create_vector_field_object(context, pc: bpy.types.PointCloud, size: tuple[int], dims: tuple[float], grid_visualizer: bool=True) -> bpy.types.Object:
     # Set custom properties as required
     vfhandler_from_pc_new(pc, size, dims)
 
@@ -18,6 +18,11 @@ def create_vector_field_object(context, pc: bpy.types.PointCloud, size: tuple[in
         # add basic grid visualizer for object
         m = obj.modifiers.new('Arrow Grid Visualizer', 'NODES')
         m.node_group = VFV_NODE_GROUPS[VFV_NG_GRID_VISUALIZER]
+        # set default sizes & such
+        point_spacing = np.divide(dims, size)
+        min_spacing = np.min(point_spacing[np.nonzero(point_spacing)])
+        m.properties.inputs[VFV_NG_SOCKET_ARROW_SCALE]['value'] = min_spacing * VFV_ARROW_SCALE_PER_UNIT
+        m.properties.inputs[VFV_NG_SOCKET_ARROW_WIDTH]['value'] = min_spacing * VFV_ARROW_WIDTH_PER_UNIT
 
     # select & set active only created
     for selected in context.selected_objects:
@@ -41,7 +46,9 @@ def set_vector_field_attributes(pc: bpy.types.PointCloud, data: np.ndarray, size
     linear_coords = coords.reshape((-1))
     pc.points.foreach_set('co', linear_coords)
     # apply a smaller radius just so density is visible at a normal scale
-    radii = np.full_like(linear_coords, 0.1, dtype=np.float32)
+    point_spacing = np.divide(world_size, size)
+    radius = np.min(point_spacing[np.nonzero(point_spacing)]) * VFV_POINT_RADIUS_PER_UNIT
+    radii = np.full_like(linear_coords, radius, dtype=np.float32)
     pc.points.foreach_set('radius', radii)
     # the vector data itself
     linear_data = data.reshape((-1))

@@ -88,7 +88,7 @@ class CreateStreamlinesGridCPU(bpy.types.Operator):
         if len(context.selected_objects) == 0:
             return False
         # active object must be a valid vector field
-        vf = get_obj_vector_field(context.view_layer.objects.active)
+        vf = get_obj_vector_field(context.object)
         if vf is None:
             return False
         if not vf.can_create_streamlines():
@@ -96,7 +96,7 @@ class CreateStreamlinesGridCPU(bpy.types.Operator):
         return True
 
     def execute(self, context):
-        obj = context.active_object
+        obj = context.object
         vf = get_obj_vector_field(obj)
 
         # fail if vector field invalid
@@ -177,7 +177,7 @@ class CreateStreamlinesRandomCPU(bpy.types.Operator):
         if len(context.selected_objects) == 0:
             return False
         # active object must be a valid vector field
-        vf = get_obj_vector_field(context.view_layer.objects.active)
+        vf = get_obj_vector_field(context.object)
         if vf is None:
             return False
         if not vf.can_create_streamlines():
@@ -185,7 +185,7 @@ class CreateStreamlinesRandomCPU(bpy.types.Operator):
         return True
 
     def execute(self, context):
-        obj = context.active_object
+        obj = context.object
         vf = get_obj_vector_field(obj)
 
         # fail if vector field invalid
