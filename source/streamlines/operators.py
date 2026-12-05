@@ -2,6 +2,7 @@ import bpy
 from ..globals import *
 from ..vector_field.lib import *
 from .generate_cpu import *
+from .generate_gpu import *
 
 # ~~~~~~~~~~~~~~~~~~~~
 #      Constants
@@ -48,9 +49,98 @@ def create_streamline_objects(context, type_name: str, genpairs: list[Streamline
 
     return objs
 
+def poll_streamlines_generatable(context: bpy.types.Context) -> bool:
+    '''Whether streamlines are okay to generate based on the given context'''
+    # must be in object mode
+    if context.mode != 'OBJECT':
+        return False
+    # must have nonempty selection
+    if len(context.selected_objects) == 0:
+        return False
+    # active object must be a valid vector field
+    vf = get_obj_vector_field(context.object)
+    if vf is None:
+        return False
+    if not vf.can_create_streamlines():
+        return False
+    return True
+
 # ~~~~~~~~~~~~~~~~~~~~
 #      Operations
 # ~~~~~~~~~~~~~~~~~~~~
+
+class CreateStreamlinesGridGPU(bpy.types.Operator):
+    '''Create a static, grid seeded streamline visualization of active vector field (CPU)'''
+    bl_idname = 'vector_field.streamlines_create_gpu_grid'
+    bl_label = 'Create Grid Streamlines (GPU)'
+    bl_options = {'REGISTER', 'UNDO'}
+
+    grid_size: bpy.props.IntVectorProperty(
+        name='Grid Size',
+        description='Dimensions of seed points grid along each axis',
+        default=[8, 8, 8],
+        min=1,
+        size=3,
+        )
+    step_size: bpy.props.FloatProperty(
+        name='Step Size',
+        description='Size of simulated steps',
+        default=STEP_SIZE_DEFAULT,
+        min=0.00001,
+        precision=3,
+        )
+    max_steps: bpy.props.IntProperty(
+        name='Maximum Steps',
+        description='Maximum number of steps a streamline can simulate in either direction',
+        default=MAX_STEPS_DEFAULT,
+        min=1,
+        )
+
+    @classmethod
+    def poll(cls, context) -> bool:
+        return poll_streamlines_generatable(context)
+
+    def execute(self, context):
+        obj = context.object
+        vf = get_obj_vector_field(obj)
+
+        # fail if vector field invalid
+        if not vf:
+            failed = True
+            self.report({'ERROR', 'ERROR_INVALID_INPUT', 'OPERATOR'},
+                f'Selected object "{obj.name}" is not a vector field (point cloud)')
+            return {'CANCELLED'}
+        if not vf.can_create_streamlines():
+            failed = True
+            self.report({'ERROR', 'ERROR_INVALID_INPUT', 'OPERATOR'},
+                f'Selected vector field "{vf.pc.name}" cannot be visualized with streamlines')
+            return {'CANCELLED'}
+
+        # make the corresponding streamlines
+        s_curve = generate_grid_gpu(
+            vf=vf,
+            grid_size=list(self.grid_size),
+            step_size=self.step_size,
+            iter_limit=self.max_steps,
+            name=obj.name)
+        create_streamline_object(context, 'Grid', StreamlineGenPair(obj, s_curve))
+
+        return {'FINISHED'}
+
+    def invoke(self, context, event):
+        wm = context.window_manager
+        return wm.invoke_props_dialog(self)
+
+    def draw(self, context):
+        layout = self.layout
+        layout.operator_context = 'INVOKE_REGION_WIN'
+
+        layout.label(text='Seeding')
+        layout.prop(self, 'grid_size')
+        layout.separator()
+        layout.label(text='Streamline Sim')
+        layout.prop(self, 'step_size')
+        layout.prop(self, 'max_steps')
 
 class CreateStreamlinesGridCPU(bpy.types.Operator):
     '''Create a static, grid seeded streamline visualization of active vector field (CPU)'''
@@ -81,19 +171,7 @@ class CreateStreamlinesGridCPU(bpy.types.Operator):
 
     @classmethod
     def poll(cls, context) -> bool:
-        # must be in object mode
-        if context.mode != 'OBJECT':
-            return False
-        # must have nonempty selection
-        if len(context.selected_objects) == 0:
-            return False
-        # active object must be a valid vector field
-        vf = get_obj_vector_field(context.object)
-        if vf is None:
-            return False
-        if not vf.can_create_streamlines():
-            return False
-        return True
+        return poll_streamlines_generatable(context)
 
     def execute(self, context):
         obj = context.object
@@ -170,19 +248,7 @@ class CreateStreamlinesRandomCPU(bpy.types.Operator):
 
     @classmethod
     def poll(cls, context) -> bool:
-        # must be in object mode
-        if context.mode != 'OBJECT':
-            return False
-        # must have nonempty selection
-        if len(context.selected_objects) == 0:
-            return False
-        # active object must be a valid vector field
-        vf = get_obj_vector_field(context.object)
-        if vf is None:
-            return False
-        if not vf.can_create_streamlines():
-            return False
-        return True
+        return poll_streamlines_generatable(context)
 
     def execute(self, context):
         obj = context.object
@@ -257,6 +323,7 @@ class VIEW3D_PT_streamline_management(bpy.types.Panel):
         c_header, c_body = layout.panel(self.bl_idname + '_creation')
         c_header.label(text='Creation')
         c_ops = c_body.column(align=True)
+        c_ops.operator(CreateStreamlinesGridGPU.bl_idname, text='Grid (GPU)')
         c_ops.operator(CreateStreamlinesGridCPU.bl_idname, text='Grid (CPU)')
         c_ops.operator(CreateStreamlinesRandomCPU.bl_idname, text='Random (CPU)')
 
@@ -272,8 +339,9 @@ class VIEW3D_PT_streamline_management(bpy.types.Panel):
 # ~~~~~~~~~~~~~~~~~~~~
 
 classes = [
-    CreateStreamlinesRandomCPU,
+    CreateStreamlinesGridGPU,
     CreateStreamlinesGridCPU,
+    CreateStreamlinesRandomCPU,
     VIEW3D_PT_streamline_management,
 ]
 

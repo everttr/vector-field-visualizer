@@ -249,7 +249,7 @@ class AddVectorFieldRandomOperator(bpy.types.Operator):
 
         # generate random vector values
         rng = np.random.default_rng()
-        data = np.zeros((totalsize, 3))
+        data = np.zeros((totalsize, 3), dtype=np.float32)
         for x in range(size[0]):
             for y in range(size[1]):
                 for z in range(size[2]):

@@ -138,6 +138,9 @@ class _GridIterator:
         self.multiplier = np.subtract(bounds_max, bounds_min)
         self.addend = np.array(bounds_min, copy=True)
 
+    def __len__(self):
+        return self.max_i * self.max_j * self.max_k
+
     def __iter__(self):
         return self
 
@@ -177,6 +180,9 @@ class _RandomIterator:
         self.low = low
         self.high = high
 
+    def __len__(self):
+        return self.count
+
     def __iter__(self):
         return self
 
@@ -213,7 +219,7 @@ def _generate(
         )
 
     # calculate streamlines from given seed points
-    streamlines = []
+    streamlines = [None] * len(seed_points) # my iterators implement this. cool it, ok? it's python.
     for i, p in enumerate(seed_points):
         if DEBUG_PRINTING:
             print(f'seed point {i}: {p}')

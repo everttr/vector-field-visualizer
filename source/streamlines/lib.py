@@ -23,6 +23,8 @@ def create_curve_from_streamlines(
     curve.resolution_u = 1
 
     # apply streamlines as splines
+    handle_type_left = bpy.types.BezierSplinePoint.bl_rna.properties['handle_left_type'].enum_items['AUTO'].value
+    handle_type_right = bpy.types.BezierSplinePoint.bl_rna.properties['handle_right_type'].enum_items['AUTO'].value
     for streamline in streamlines:
         if streamline is None or len(streamline) <= 1:
             continue
@@ -34,14 +36,16 @@ def create_curve_from_streamlines(
         # set positions en masse
         flattened = np.array(streamline).flatten()
         points.foreach_set('co', flattened)
-        points.foreach_set('handle_left', flattened)
-        points.foreach_set('handle_right', flattened)
+        # (setting handles no longer necessary)
+        # points.foreach_set('handle_left', flattened)
+        # points.foreach_set('handle_right', flattened)
 
-        # also need to set handle type... but I'm not sure how to do that efficiently...
-        for i, point in enumerate(points):
-            point.handle_left_type = 'AUTO'
-            point.handle_right_type = 'AUTO'
+        # and handle types! doing this with enums is a bit strange but at least it works
+        points.foreach_set('handle_left_type', np.full(len(streamline), handle_type_left, dtype=np.int8))
+        points.foreach_set('handle_right_type', np.full(len(streamline), handle_type_right, dtype=np.int8))
 
+    # (unfortunately the curve doesn't update its interpolation after foreach_set,
+    #   and I can't figure out how to force an update, to the user has to do it manually...)
     if interpolation:
         # enable (minimal) interpolation
         curve.resolution_u = 3
