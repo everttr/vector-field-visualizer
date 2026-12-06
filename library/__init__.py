@@ -6,8 +6,10 @@ from pathlib import Path
 RESOURCE_LIST = [
     ('vector_field_geometry_nodes.blend', [
         ('NodeTree', 'node_groups', VFV_NODE_GROUPS, [
-            VFV_NG_GRID_VISUALIZER
-        ])
+            VFV_NG_GRID_VISUALIZER,
+            VFV_NG_MOD_UNIFORM,
+            VFV_NG_MOD_NOISE,
+        ]),
     ]),
 ]
 
@@ -47,7 +49,7 @@ def link_resources():
 
                 # if all checks passed, load from library object by object
                 bpy.ops.wm.link(
-                    # filepath=str(library_path / inner_path / object_name),
+                    # filepath=str(library_path / inner_path / object_name), # not strictly required
                     directory=str(library_path / inner_path),
                     filename=object_name,
                     link=True,

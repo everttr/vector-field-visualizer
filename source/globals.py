@@ -8,21 +8,24 @@ from .vector_field.lib import *
 #      Constants
 # ~~~~~~~~~~~~~~~~~~~~
 
-# Add-on name
+# add-on name
 VFV_ADDON_NAME = bl_info.get('name')
 
-# Point cloud vector value attribute name
+# point cloud vector value attribute name
 VFV_ATTR_VEC = 'value'
 
-# Default basic visualization values set relative to the object's size
+# default basic visualization values set relative to the object's size
 VFV_POINT_RADIUS_PER_UNIT = 0.055
 VFV_ARROW_SCALE_PER_UNIT = 0.95
 VFV_ARROW_WIDTH_PER_UNIT = 0.75
 
-# Vector field grid visualizer node group name
+# node group names
 VFV_NG_GRID_VISUALIZER = 'Vector Grid on Points'
+VFV_NG_MOD_UNIFORM = 'Vector Field Uniform'
+VFV_NG_MOD_NOISE = 'Vector Field Noise'
 
-# Node group input references
+# node group input references
+# for grid visualizer
 VFV_NG_SOCKET_ARROW_SCALE = 'Socket_3'
 VFV_NG_SOCKET_ARROW_WIDTH = 'Socket_5'
 

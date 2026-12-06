@@ -408,11 +408,11 @@ class VIEW3D_PT_streamline_management(bpy.types.Panel):
         # todo: get child streamline visualizations and allow regenerating them, etc.
         ########################################################################
         # layout.separator()
-        # e_header, e_body = layout.panel(self.bl_idname + '_manage')
-        # e_header.label(text='Manage Existing')
-        # if e_body is not None:
-        #     e_list = e_body.column(align=True)
-        #     e_body.label(text='(to be implemented!)')
+        # m_header, m_body = layout.panel(self.bl_idname + '_manage')
+        # m_header.label(text='Manage Existing')
+        # if m_body is not None:
+        #     m_list = m_body.column(align=True)
+        #     m_body.label(text='(to be implemented!)')
 
 # ~~~~~~~~~~~~~~~~~~~~
 #     Registration

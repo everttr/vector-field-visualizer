@@ -429,7 +429,7 @@ class AddVectorFieldGenerateOperator(bpy.types.Operator):
 class ExportVectorField(bpy.types.Operator):
     '''Export vector field data to a .csv file'''
     bl_idname = 'vector_field.vector_field_export_to_csv'
-    bl_label = 'Export (to CSV)'
+    bl_label = 'Export Vector Field'
     bl_options = {'REGISTER'}
 
     file_path: bpy.props.StringProperty(
@@ -518,6 +518,72 @@ class ExportVectorField(bpy.types.Operator):
         layout.prop(self, 'file_path')
         layout.prop(self, 'overwrite')
 
+class VectorFieldAddModifier(bpy.types.Operator):
+    '''Add a data-modification modifier to the vector field'''
+    bl_idname = 'vector_field.vector_field_modifier_add'
+    bl_label = 'Add Modifier to Vector Field'
+    bl_options = {'REGISTER', 'UNDO'}
+
+    mod_type: bpy.props.EnumProperty(
+        items=(
+            (
+                'uniform',
+                'Add Modifier (Uniform)',
+                'Add modifier which alters vector data uniformly',
+                0,
+            ),
+            (
+                'noise',
+                'Add Modifier (Noise)',
+                'Add modifier which alters vector data based on noise',
+                1,
+            ),
+        ),
+        name='Modifier Type',
+        description='Which modifier to add to the vector field',
+        default=0,
+        options={'SKIP_SAVE'}
+        )
+
+    @classmethod
+    def poll(cls, context):
+        return poll_vector_field_active(context)
+
+    def execute(self, context):
+        # just check if it's a vector field
+        obj = context.object
+        vf = get_obj_vector_field(obj, context=None)
+        if vf is None:
+            self.report({'ERROR', 'ERROR_INVALID_INPUT', 'OPERATOR'},
+                f'Object is not a vector field, modifier cannot be applied')
+            return {'CANCELLED'}
+
+        # retrieve the modifier we're going to add
+        match self.mod_type:
+            case 'uniform':
+                modifier_path = VFV_NG_MOD_UNIFORM
+            case 'noise':
+                modifier_path = VFV_NG_MOD_NOISE
+        node_group = VFV_NODE_GROUPS[modifier_path]
+
+        # place new modifier right before the first vector grid visualizer
+        # (if one exists, we want it to show the eponymous modifications)
+        i = 0
+        while i < len(obj.modifiers):
+            m = obj.modifiers[i]
+            if (m.type == 'NODES' and
+               (m.node_group.name_full
+                == VFV_NODE_GROUPS[VFV_NG_GRID_VISUALIZER].name_full)
+            ):
+                break
+            i += 1
+        m = obj.modifiers.new('Vector Field Modifier', 'NODES')
+        m.node_group = node_group
+        obj.modifiers.move(len(obj.modifiers)-1, i)
+
+        # leave without much fanfare
+        return {'FINISHED'}
+
 # ~~~~~~~~~~~~~~~~~~~~
 #        Menus
 # ~~~~~~~~~~~~~~~~~~~~
@@ -556,7 +622,6 @@ class VIEW3D_PT_vector_field_management(bpy.types.Panel):
     bl_region_type = 'WINDOW'
     bl_context = 'data'
     bl_icon = 'FILE_VOLUME'
-    bl_options = {'DEFAULT_CLOSED'}
 
     @classmethod
     def poll(cls, context) -> bool:
@@ -571,8 +636,15 @@ class VIEW3D_PT_vector_field_management(bpy.types.Panel):
         layout = self.layout
         obj = context.active_object
 
-        e_header, e_body = layout.panel(self.bl_idname + '_export')
-        e_header.label(text='Exporting')
+        layout.separator()
+        m_header, m_body = layout.panel(self.bl_idname + '_modify')
+        m_header.label(text='Modify')
+        if m_body is not None:
+            m_list = m_body.column(align=True)
+            m_list.operator_enum(VectorFieldAddModifier.bl_idname, property='mod_type')
+
+        e_header, e_body = layout.panel(self.bl_idname + '_export', default_closed=True)
+        e_header.label(text='Export')
         if e_body is not None:
             e_ops = e_body.column(align=True)
             e_ops.operator(ExportVectorField.bl_idname, text='Export to CSV', icon='EXPORT')
@@ -586,6 +658,7 @@ classes = [
     AddVectorFieldFromFileOperator,
     AddVectorFieldGenerateOperator,
     ExportVectorField,
+    VectorFieldAddModifier,
     VIEW3D_MT_vector_field_add,
     VIEW3D_PT_vector_field_management,
 ]
