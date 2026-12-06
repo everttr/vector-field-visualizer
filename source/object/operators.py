@@ -1,6 +1,7 @@
 import bpy
 import numpy as np
 import mathutils
+from pathlib import Path
 from enum import StrEnum
 from ..globals import *
 
@@ -67,6 +68,17 @@ def set_vector_field_attributes(
     linear_data = data.reshape((-1))
     pc.attributes[VFV_ATTR_VEC].data.foreach_set('vector', linear_data)
 
+def poll_vector_field_active(context: bpy.types.Context) -> bool:
+    '''Whether vector field management options can be visible based on the given context'''
+    # must be in object mode
+    if context.mode != 'OBJECT':
+        return False
+    # active object must be a valid vector field
+    vf = get_obj_vector_field(context.object)
+    if vf is None:
+        return False
+    return True
+
 # ~~~~~~~~~~~~~~~~~~~~
 #      Operations
 # ~~~~~~~~~~~~~~~~~~~~
@@ -81,6 +93,8 @@ class AddVectorFieldFromFileOperator(bpy.types.Operator):
         name='File Path',
         description='Path to vector field data file',
         subtype='FILE_PATH',
+        default='//',
+        options={'PATH_SUPPORTS_BLEND_RELATIVE'},
         )
     vec_scale: bpy.props.FloatVectorProperty(
         name='Vector Scale',
@@ -103,11 +117,12 @@ class AddVectorFieldFromFileOperator(bpy.types.Operator):
         return context.scene is not None
 
     def execute(self, context):
+        path = Path(bpy.path.abspath(self.file_path))
         try:
-            f = open(self.file_path, 'rt')
+            f = path.open('rt')
         except:
             self.report({'ERROR', 'ERROR_INVALID_INPUT', 'OPERATOR'},
-                f'Input file "{self.file_path}" cannot be opened')
+                f'Input file "{path.name}" cannot be opened')
             return {'CANCELLED'}
 
         data = None
@@ -116,7 +131,7 @@ class AddVectorFieldFromFileOperator(bpy.types.Operator):
         dim = None
 
         with f:
-            if self.file_path.endswith('.csv'):
+            if path.name.endswith('.csv'):
                 # parse initial dimensions line
                 dimLine = f.readline()
                 if not dimLine:
@@ -162,7 +177,7 @@ class AddVectorFieldFromFileOperator(bpy.types.Operator):
             else:
                 # no other file types currently supported
                 self.report({'ERROR', 'ERROR_INVALID_INPUT'},
-                    f'File type "{self.file_path[self.file_path.rfind('.'):]}" unsupported')
+                    f'File type "{path.name[path.name.rfind('.'):]}" unsupported')
                 return {'CANCELLED'}
 
         # scale data
@@ -274,6 +289,7 @@ class AddVectorFieldGenerateOperator(bpy.types.Operator):
         name='Data Source',
         description='Where to source/generate the data',
         default=0,
+        options={'SKIP_SAVE'}
         )
     sample_scale: bpy.props.FloatVectorProperty(
         name='Sampled Scale',
@@ -406,6 +422,98 @@ class AddVectorFieldGenerateOperator(bpy.types.Operator):
         source_body.prop(self, 'vector_scale')
         source_body.prop(self, 'vector_addend')
 
+class ExportVectorField(bpy.types.Operator):
+    '''Export vector field data to a .csv file'''
+    bl_idname = 'vector_field.vector_field_export_to_csv'
+    bl_label = 'Export (to CSV)'
+    bl_options = {'REGISTER'}
+
+    file_path: bpy.props.StringProperty(
+        name='File Path',
+        description='Path to save vector field data to',
+        default='//vector_field.csv',
+        subtype='FILE_PATH',
+        options={'OUTPUT_PATH','PATH_SUPPORTS_BLEND_RELATIVE'},
+        )
+    overwrite: bpy.props.BoolProperty(
+        name='Overwrite',
+        description='Overwrite file if it already exists',
+        default=False,
+        options={'SKIP_SAVE'},
+        )
+
+    @classmethod
+    def poll(cls, context):
+        return poll_vector_field_active(context)
+
+    def execute(self, context):
+        # parse the vector field object
+        vf = get_obj_vector_field(context.object)
+        if vf is None:
+            self.report({'ERROR', 'ERROR_INVALID_INPUT', 'OPERATOR'},
+                f'No active vector field to export')
+            return {'CANCELLED'}
+
+        # check the desired output path
+        path = Path(bpy.path.abspath(self.file_path))
+        if path.exists() and not self.overwrite:
+            self.report({'ERROR', 'OPERATOR'},
+                f'No file saved; disallowed from overwriting existing file "{path.name}"')
+            return {'CANCELLED'}
+
+        # retrieve data from vector field
+        data_wrangler = vf.cache_data(VFV_ATTR_VEC)
+        data = data_wrangler.tensor
+        size = vf.size
+        if size[2] == 1:
+            size = (size[0], size[1])
+        dim_count = len(size)
+        totalsize = np.prod(size)
+        data = data.reshape((totalsize, 3))
+        if dim_count == 2:
+            data = data[:, :2]
+
+        # open & write to file
+        try:
+            f = path.open('wt')
+        except:
+            self.report({'ERROR', 'ERROR_INVALID_INPUT', 'OPERATOR'},
+                f'Cannot open/create output file "{path.name}"')
+            return {'CANCELLED'}
+        with f:
+            # dimensions line
+            s = ''
+            for i in range(dim_count):
+                s += str(size[i])
+                if i < dim_count-1:
+                    s += ','
+            f.write(f'{s}\n')
+            # data lines
+            for v in data:
+                s = ''
+                for i in range(dim_count):
+                    s += str(v[i])
+                    if i < dim_count-1:
+                        s += ','
+                f.write(f'{s}\n')
+
+        # leave with a bow
+        self.report({'INFO', 'OPERATOR'},
+            f'Vector field data successfully saved to "{path.name}"')
+        return {'FINISHED'}
+
+    def invoke(self, context, event):
+        wm = context.window_manager
+        return wm.invoke_props_dialog(self)
+
+    def draw(self, context):
+        layout = self.layout
+        layout.operator_context = 'INVOKE_REGION_WIN'
+
+        layout.label(text='Export Options')
+        layout.prop(self, 'file_path')
+        layout.prop(self, 'overwrite')
+
 # ~~~~~~~~~~~~~~~~~~~~
 #        Menus
 # ~~~~~~~~~~~~~~~~~~~~
@@ -433,13 +541,48 @@ def add_menu_func(self, context):
     layout.menu('VIEW3D_MT_vector_field_add', text='Vector Field', icon='FILE_VOLUME')
 
 # ~~~~~~~~~~~~~~~~~~~~
+#        Panels
+# ~~~~~~~~~~~~~~~~~~~~
+
+class VIEW3D_PT_vector_field_management(bpy.types.Panel):
+    '''Allows management of the streamline visualizations of vector fields'''
+    bl_idname = 'VIEW3D_PT_vector_field_management'
+    bl_label = 'Vector Field Management'
+    bl_space_type = 'PROPERTIES'
+    bl_region_type = 'WINDOW'
+    bl_context = 'data'
+    bl_icon = 'FILE_VOLUME'
+    bl_options = {'DEFAULT_CLOSED'}
+
+    @classmethod
+    def poll(cls, context) -> bool:
+        obj = context.active_object
+        if not obj:
+            return False
+        if not get_obj_vector_field(obj):
+            return False
+        return True
+
+    def draw(self, context):
+        layout = self.layout
+        obj = context.active_object
+
+        e_header, e_body = layout.panel(self.bl_idname + '_export')
+        e_header.label(text='Exporting')
+        e_ops = e_body.column(align=True)
+        e_ops.operator(ExportVectorField.bl_idname, text='Export to CSV', icon='EXPORT')
+        # maybe more to come? in terms of animating values or something?
+
+# ~~~~~~~~~~~~~~~~~~~~
 #     Registration
 # ~~~~~~~~~~~~~~~~~~~~
 
 classes = [
     AddVectorFieldFromFileOperator,
     AddVectorFieldGenerateOperator,
+    ExportVectorField,
     VIEW3D_MT_vector_field_add,
+    VIEW3D_PT_vector_field_management,
 ]
 
 def register_operators():

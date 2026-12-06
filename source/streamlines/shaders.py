@@ -43,7 +43,7 @@ def get_shader_grid() -> ComputeShaderWrapper:
         shader_info.push_constant('UINT', 'step_count')
         shader_info.push_constant('FLOAT', 'step_size')
         shader_info.local_group_size(GRID_LOCAL_GROUP_SIZE[0], GRID_LOCAL_GROUP_SIZE[1], GRID_LOCAL_GROUP_SIZE[2])
-        with (SHADER_SRC_PATH / SHADER_FILE_GRID).open('r') as f:
+        with (SHADER_SRC_PATH / SHADER_FILE_GRID).open('rt') as f:
             shader_info.compute_source(f.read())
         GRID_SHADER = ComputeShaderWrapper(gpu.shader.create_from_info(shader_info), GRID_LOCAL_GROUP_SIZE)
         del shader_info
@@ -67,7 +67,7 @@ def get_shader_random() -> ComputeShaderWrapper:
         shader_info.push_constant('UINT', 'step_count')
         shader_info.push_constant('FLOAT', 'step_size')
         shader_info.local_group_size(RAND_LOCAL_GROUP_SIZE[0], RAND_LOCAL_GROUP_SIZE[1], RAND_LOCAL_GROUP_SIZE[2])
-        with (SHADER_SRC_PATH / SHADER_FILE_RAND).open('r') as f:
+        with (SHADER_SRC_PATH / SHADER_FILE_RAND).open('rt') as f:
             shader_info.compute_source(f.read())
         RAND_SHADER = ComputeShaderWrapper(gpu.shader.create_from_info(shader_info), RAND_LOCAL_GROUP_SIZE)
         del shader_info

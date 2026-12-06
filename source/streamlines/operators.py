@@ -49,19 +49,16 @@ def create_streamline_objects(context, type_name: str, genpairs: list[Streamline
 
     return objs
 
-def poll_streamlines_generatable(context: bpy.types.Context) -> bool:
+def poll_streamlines_generatable(context: bpy.types.Context, must_create_streamlines: bool=True) -> bool:
     '''Whether streamlines are okay to generate based on the given context'''
     # must be in object mode
     if context.mode != 'OBJECT':
-        return False
-    # must have nonempty selection
-    if len(context.selected_objects) == 0:
         return False
     # active object must be a valid vector field
     vf = get_obj_vector_field(context.object)
     if vf is None:
         return False
-    if not vf.can_create_streamlines():
+    if must_create_streamlines and not vf.can_create_streamlines():
         return False
     return True
 
@@ -374,7 +371,7 @@ class CreateStreamlinesRandomCPU(bpy.types.Operator):
         layout.prop(self, 'max_steps')
 
 # ~~~~~~~~~~~~~~~~~~~~
-#        Menus
+#        Panels
 # ~~~~~~~~~~~~~~~~~~~~
 
 class VIEW3D_PT_streamline_management(bpy.types.Panel):
@@ -388,12 +385,7 @@ class VIEW3D_PT_streamline_management(bpy.types.Panel):
 
     @classmethod
     def poll(cls, context) -> bool:
-        obj = context.active_object
-        if not obj:
-            return False
-        if not get_obj_vector_field(obj):
-            return False
-        return True
+        return poll_streamlines_generatable(context, False)
 
     def draw(self, context):
         layout = self.layout
