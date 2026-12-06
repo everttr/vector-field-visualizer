@@ -23,11 +23,12 @@ class VFProp:
     prop: bpy.props._PropertyDeferred
 
     def __init__(self,
-            get_value: Callable[[bpy.types.PointCloud], Any],
-            set_value: Callable[[bpy.types.PointCloud, Any], None],
-            get_prop: Callable[None, bpy.props._PropertyDeferred],
-            set_prop: Callable[[bpy.props._PropertyDeferred], None],
-            prop: bpy.props._PropertyDeferred):
+        get_value: Callable[[bpy.types.PointCloud], Any],
+        set_value: Callable[[bpy.types.PointCloud, Any], None],
+        get_prop: Callable[None, bpy.props._PropertyDeferred],
+        set_prop: Callable[[bpy.props._PropertyDeferred], None],
+        prop: bpy.props._PropertyDeferred
+    ):
         self.get_value = get_value
         self.set_value = set_value
         self.get_prop = get_prop

@@ -10,10 +10,10 @@ __all__ = [
 ]
 
 def create_curve_from_streamlines(
-        name: str,
-        streamlines: Iterator[npt.ArrayLike],
-        interpolation: bool=True
-        ) -> bpy.types.Curve:
+    name: str,
+    streamlines: Iterator[npt.ArrayLike],
+    interpolation: bool=True
+) -> bpy.types.Curve:
     '''Creates a Blender Curve data-block from given streamlines'''
 
     # create curve data
@@ -49,6 +49,7 @@ def create_curve_from_streamlines(
         curve.resolution_u = 3
         # (unfortunately the curve doesn't update its interpolation after foreach_set,
         #   so we have to force each spline to update by setting a property)
+        # (this still leaves artifacts on some spline ends, but only when computed on the CPU?)
         for spline in curve.splines:
             spline.bezier_points[0].handle_left_type = 'AUTO'
 

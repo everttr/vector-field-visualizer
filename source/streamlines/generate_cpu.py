@@ -38,13 +38,14 @@ class _IterData:
     boundary_z: bool
 
     def __init__(self,
-            vf_data: VectorFieldDataWrangler,
-            step_size: float,
-            bounds_min: npt.ArrayLike,
-            bounds_max: npt.ArrayLike,
-            boundary_x: bool,
-            boundary_y: bool,
-            boundary_z: bool):
+        vf_data: VectorFieldDataWrangler,
+        step_size: float,
+        bounds_min: npt.ArrayLike,
+        bounds_max: npt.ArrayLike,
+        boundary_x: bool,
+        boundary_y: bool,
+        boundary_z: bool
+    ):
         self.vf_data = vf_data
         self.step_size = step_size
         self.bounds_min = bounds_min
@@ -128,7 +129,11 @@ class _GridIterator:
     multiplier: np.ndarray
     addend: np.ndarray
 
-    def __init__(self, size: list[int], bounds_min: npt.ArrayLike, bounds_max: npt.ArrayLike):
+    def __init__(self,
+        size: list[int],
+        bounds_min: npt.ArrayLike,
+        bounds_max: npt.ArrayLike
+    ):
         self.i = 0
         self.j = 0
         self.k = 0
@@ -173,7 +178,12 @@ class _RandomIterator:
     low: npt.ArrayLike
     high: npt.ArrayLike
 
-    def __init__(self, count: int, seed: int, low: npt.ArrayLike, high: npt.ArrayLike):
+    def __init__(self,
+        count: int,
+        seed: int,
+        low: npt.ArrayLike,
+        high: npt.ArrayLike
+    ):
         self.rng = np.random.default_rng(seed)
         self.count = count
         self.counter = 0
@@ -197,12 +207,12 @@ class _RandomIterator:
 # ~~~~~~~~~~~~~~~~~~~~
 
 def _generate(
-        seed_points: Iterator[np.ndarray],
-        vf: VectorFieldHandler,
-        step_size: float,
-        iter_limit: int=200,
-        name: str='Vector Field',
-        ) -> bpy.types.Curve:
+    seed_points: Iterator[np.ndarray],
+    vf: VectorFieldHandler,
+    step_size: float,
+    iter_limit: int=200,
+    name: str='Vector Field',
+) -> bpy.types.Curve:
     '''Generates simple streamlines from the given seed points'''
 
     # cache all data for quicker access
@@ -254,12 +264,12 @@ def _generate(
     return curve
 
 def generate_grid_cpu(
-        vf: VectorFieldHandler,
-        grid_size: list[int],
-        step_size: float,
-        iter_limit: int=200,
-        name: str='Vector Field'
-        ) -> bpy.types.Curve:
+    vf: VectorFieldHandler,
+    grid_size: list[int],
+    step_size: float,
+    iter_limit: int=200,
+    name: str='Vector Field'
+) -> bpy.types.Curve:
     '''Generates simple streamlines from regular grid points within the bounds'''
     bounds_min, bounds_max = vf.get_bounds()
     # squash requested grid axes if there's no room for them
@@ -274,13 +284,13 @@ def generate_grid_cpu(
         name=name)
 
 def generate_random_cpu(
-        vf: VectorFieldHandler,
-        seed: int,
-        seed_count: int,
-        step_size: float,
-        iter_limit: int=200,
-        name: str='Vector Field'
-        ) -> bpy.types.Curve:
+    vf: VectorFieldHandler,
+    seed: int,
+    seed_count: int,
+    step_size: float,
+    iter_limit: int=200,
+    name: str='Vector Field'
+) -> bpy.types.Curve:
     '''Generates simple streamlines from random seed points within the bounds'''
     bounds_min, bounds_max = vf.get_bounds()
     return _generate(

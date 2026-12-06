@@ -407,12 +407,14 @@ class VIEW3D_PT_streamline_management(bpy.types.Panel):
         c_ops.operator(CreateStreamlinesGridCPU.bl_idname, text='Grid (CPU)')
         c_ops.operator(CreateStreamlinesRandomCPU.bl_idname, text='Random (CPU)')
 
-        layout.separator()
-        e_header, e_body = layout.panel(self.bl_idname + '_manage')
-        e_header.label(text='Manage Existing')
-        e_list = e_body.column(align=True)
-        e_body.label(text='(to be implemented!)')
+        ########################################################################
         # todo: get child streamline visualizations and allow regenerating them, etc.
+        ########################################################################
+        # layout.separator()
+        # e_header, e_body = layout.panel(self.bl_idname + '_manage')
+        # e_header.label(text='Manage Existing')
+        # e_list = e_body.column(align=True)
+        # e_body.label(text='(to be implemented!)')
 
 # ~~~~~~~~~~~~~~~~~~~~
 #     Registration

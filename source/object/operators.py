@@ -1,12 +1,20 @@
 import bpy
 import numpy as np
+import mathutils
+from enum import StrEnum
 from ..globals import *
 
 # ~~~~~~~~~~~~~~~~~~~~
 #       Helpers
 # ~~~~~~~~~~~~~~~~~~~~
 
-def create_vector_field_object(context, pc: bpy.types.PointCloud, size: tuple[int], dims: tuple[float], grid_visualizer: bool=True) -> bpy.types.Object:
+def create_vector_field_object(
+    context,
+    pc: bpy.types.PointCloud,
+    size: tuple[int],
+    dims: tuple[float],
+    grid_visualizer: bool=True
+) -> bpy.types.Object:
     # Set custom properties as required
     vfhandler_from_pc_new(pc, size, dims)
 
@@ -32,7 +40,12 @@ def create_vector_field_object(context, pc: bpy.types.PointCloud, size: tuple[in
 
     return obj
 
-def set_vector_field_attributes(pc: bpy.types.PointCloud, data: np.ndarray, size: tuple[int], world_size: tuple[float]) -> None:
+def set_vector_field_attributes(
+    pc: bpy.types.PointCloud,
+    data: np.ndarray,
+    size: tuple[int],
+    world_size: tuple[float]
+) -> None:
     # point coordinate grid
     # this horrible expression below just creates a 3D grid... why's there no simple function?
     coords = np.array(
@@ -79,7 +92,7 @@ class AddVectorFieldFromFileOperator(bpy.types.Operator):
     world_size: bpy.props.FloatVectorProperty(
         name='World Size',
         description='Dimensions of the created vector field in the scene world (Z unused if 2D)',
-        default=[1.0, 1.0, 1.0],
+        default=[5.0, 5.0, 5.0],
         min=0.00001,
         precision=2,
         size=3,
@@ -192,10 +205,10 @@ class AddVectorFieldFromFileOperator(bpy.types.Operator):
         layout.label(text='Object Properties')
         layout.prop(self, 'world_size')
 
-class AddVectorFieldRandomOperator(bpy.types.Operator):
-    '''Add a new vector field object with randomized values'''
-    bl_idname = 'vector_field.vector_field_random_add'
-    bl_label = 'Add Vector Field (Random)'
+class AddVectorFieldGenerateOperator(bpy.types.Operator):
+    '''Add a new vector field object with generated/sampled values'''
+    bl_idname = 'vector_field.vector_field_generate_add'
+    bl_label = 'Add Vector Field (Generated)'
     bl_options = {'REGISTER', 'UNDO'}
 
     dim_count: bpy.props.IntProperty(
@@ -229,8 +242,66 @@ class AddVectorFieldRandomOperator(bpy.types.Operator):
     world_size: bpy.props.FloatVectorProperty(
         name='World Size',
         description='Dimensions of the created vector field in the scene world (Z unused if 2D)',
-        default=[1.0, 1.0, 1.0],
+        default=[5.0, 5.0, 5.0],
         min=0.00001,
+        precision=2,
+        size=3,
+        )
+    data_source: bpy.props.EnumProperty(
+        items=(
+            (
+                'noise',
+                'Generate Random (Noise)',
+                'Sample vector data from Blender\'s basic built-in noise function',
+                'RNDCURVE',
+                0,
+            ),
+            (
+                'random',
+                'Generate Random (Uniform)',
+                'Randomly generate each vector independently, uniformly from [-1, 1]',
+                'NOCURVE',
+                1,
+            ),
+            (
+                'texture',
+                'Sample Texture',
+                'Sample vector data from a texture object',
+                'TEXTURE',
+                2,
+            ),
+        ),
+        name='Data Source',
+        description='Where to source/generate the data',
+        default=0,
+        )
+    sample_scale: bpy.props.FloatVectorProperty(
+        name='Sampled Scale',
+        description='Amount to scale coords when sampling the data',
+        default=[1.0, 1.0, 1.0],
+        min=0,
+        precision=2,
+        size=3,
+        )
+    def texture_name_search(self, context, edit_text: str):
+        return [t.name_full for t in bpy.data.textures]
+    texture_source_name: bpy.props.StringProperty(
+        name='Texture',
+        description='Texture to sample for data (RGB used for XYZ)',
+        search=texture_name_search,
+        search_options={'SORT'},
+        )
+    vector_scale: bpy.props.FloatVectorProperty(
+        name='Vector Scale',
+        description='Multiplier for the resultant vector field\'s output',
+        default=[1.0, 1.0, 1.0],
+        precision=2,
+        size=3,
+        )
+    vector_addend: bpy.props.FloatVectorProperty(
+        name='Vector Offset',
+        description='Offset for the resultant vector field\'s output',
+        default=[0., 0., 0.],
         precision=2,
         size=3,
         )
@@ -240,6 +311,16 @@ class AddVectorFieldRandomOperator(bpy.types.Operator):
         return context.scene is not None
 
     def execute(self, context):
+        # if required, read texture to fail early if we must
+        texture = None
+        if self.data_source == 'texture':
+            try:
+                texture = bpy.data.textures[self.texture_source_name]
+            except Exception:
+                self.report({'ERROR', 'ERROR_INVALID_INPUT', 'OPERATOR'},
+                    f'Texture "{self.texture_source_name}" doesn\'t exist')
+                return {'CANCELLED'}
+
         # initialize/setup some vars
         size = [self.dim1, self.dim2, self.dim3]
         for i in range(self.dim_count, len(size)):
@@ -253,11 +334,21 @@ class AddVectorFieldRandomOperator(bpy.types.Operator):
         for x in range(size[0]):
             for y in range(size[1]):
                 for z in range(size[2]):
+                    if self.data_source == 'random':
+                        v = rng.uniform(-1, 1, size=3) # simple as
+                    else:
+                        v = mathutils.Vector((
+                            x * self.sample_scale[0],
+                            y * self.sample_scale[1],
+                            z * self.sample_scale[2]
+                        ))
+                        if self.data_source == 'noise':
+                            v = np.array(mathutils.noise.noise_vector(
+                                v, noise_basis='BLENDER'))
+                        elif self.data_source == 'texture':
+                            v = np.array(texture.evaluate(v))[:3]
                     i = x + y * self.dim1 + z * self.dim1 * self.dim2
-                    # ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-                    # TODO: implement actual noise!
-                    # ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-                    data[i] = rng.uniform(-1, 1, size=3)
+                    data[i] = v * self.vector_scale + self.vector_addend
 
         # zero out any flat dimensions (usually just last one for 2D)
         world_size = list(self.world_size)
@@ -300,9 +391,20 @@ class AddVectorFieldRandomOperator(bpy.types.Operator):
         obj_header.label(text='Object Properties')
         obj_body.prop(self, 'world_size')
 
-        rand_header, rand_body = layout.panel(self.bl_idname + '_rand_props')
-        rand_header.label(text='Random Properties')
-        rand_body.label(text='[to be implemented!]')
+        source_header, source_body = layout.panel(self.bl_idname + '_source_props')
+        source_header.label(text='Data')
+        # (don't allow user to select source here, done in menu!)
+        # source_body.prop(self, 'data_source')
+        match self.data_source:
+            case 'random':
+                pass # (it's so basic there's nothing to modify)
+            case 'noise':
+                source_body.prop(self, 'sample_scale')
+            case 'texture':
+                source_body.prop(self, 'texture_source_name')
+                source_body.prop(self, 'sample_scale')
+        source_body.prop(self, 'vector_scale')
+        source_body.prop(self, 'vector_addend')
 
 # ~~~~~~~~~~~~~~~~~~~~
 #        Menus
@@ -317,8 +419,10 @@ class VIEW3D_MT_vector_field_add(bpy.types.Menu):
     def draw(self, context):
         layout = self.layout
         layout.operator_context = 'INVOKE_REGION_WIN'
+        # oper = layout.operator(AddVectorFieldGenerateOperator.bl_idname, text='Random', icon='SEQ_HISTOGRAM')
+        oper = layout.operator_enum(AddVectorFieldGenerateOperator.bl_idname, property='data_source')
+        layout.separator()
         oper = layout.operator(AddVectorFieldFromFileOperator.bl_idname, text='From File', icon='IMPORT')
-        oper = layout.operator(AddVectorFieldRandomOperator.bl_idname, text='Random', icon='SEQ_HISTOGRAM')
 
 def add_menu_func(self, context):
     layout = self.layout
@@ -334,7 +438,7 @@ def add_menu_func(self, context):
 
 classes = [
     AddVectorFieldFromFileOperator,
-    AddVectorFieldRandomOperator,
+    AddVectorFieldGenerateOperator,
     VIEW3D_MT_vector_field_add,
 ]
 
