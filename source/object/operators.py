@@ -10,19 +10,20 @@ from ..globals import *
 # ~~~~~~~~~~~~~~~~~~~~
 
 def create_vector_field_object(
-    context,
+    context: bpy.types.Context,
     pc: bpy.types.PointCloud,
     size: tuple[int],
     dims: tuple[float],
     grid_visualizer: bool=True
 ) -> bpy.types.Object:
-    # Set custom properties as required
-    vfhandler_from_pc_new(pc, size, dims)
-
     # create & place new object linked with created data
     obj = bpy.data.objects.new('Vector Field', pc)
     context.scene.collection.objects.link(obj)
 
+    # set custom properties as required
+    vfhandler_from_pc_new(obj, pc, size, dims, context=None)
+
+    # optionally add visualization modifiers
     if grid_visualizer:
         # add basic grid visualizer for object
         m = obj.modifiers.new('Arrow Grid Visualizer', 'NODES')
@@ -74,7 +75,7 @@ def poll_vector_field_active(context: bpy.types.Context) -> bool:
     if context.mode != 'OBJECT':
         return False
     # active object must be a valid vector field
-    vf = get_obj_vector_field(context.object)
+    vf = get_obj_vector_field(context.object, context=None)
     if vf is None:
         return False
     return True
@@ -395,32 +396,35 @@ class AddVectorFieldGenerateOperator(bpy.types.Operator):
 
         dim_header, dim_body = layout.panel(self.bl_idname + '_dim_props')
         dim_header.label(text='Dimensions')
-        dim_body.prop(self, 'dim_count')
-        if self.dim_count >= 1:
-            dim_body.prop(self, 'dim1')
-            if self.dim_count >= 2:
-                dim_body.prop(self, 'dim2')
-                if self.dim_count >= 3:
-                    dim_body.prop(self, 'dim3')
+        if dim_body is not None:
+            dim_body.prop(self, 'dim_count')
+            if self.dim_count >= 1:
+                dim_body.prop(self, 'dim1')
+                if self.dim_count >= 2:
+                    dim_body.prop(self, 'dim2')
+                    if self.dim_count >= 3:
+                        dim_body.prop(self, 'dim3')
 
         obj_header, obj_body = layout.panel(self.bl_idname + '_obj_props')
         obj_header.label(text='Object Properties')
-        obj_body.prop(self, 'world_size')
+        if obj_body is not None:
+            obj_body.prop(self, 'world_size')
 
         source_header, source_body = layout.panel(self.bl_idname + '_source_props')
         source_header.label(text='Data')
-        # (don't allow user to select source here, done in menu!)
-        # source_body.prop(self, 'data_source')
-        match self.data_source:
-            case 'random':
-                pass # (it's so basic there's nothing to modify)
-            case 'noise':
-                source_body.prop(self, 'sample_scale')
-            case 'texture':
-                source_body.prop(self, 'texture_source_name')
-                source_body.prop(self, 'sample_scale')
-        source_body.prop(self, 'vector_scale')
-        source_body.prop(self, 'vector_addend')
+        if source_body is not None:
+            # (don't allow user to select source here, done in menu!)
+            # source_body.prop(self, 'data_source')
+            match self.data_source:
+                case 'random':
+                    pass # (it's so basic there's nothing to modify)
+                case 'noise':
+                    source_body.prop(self, 'sample_scale')
+                case 'texture':
+                    source_body.prop(self, 'texture_source_name')
+                    source_body.prop(self, 'sample_scale')
+            source_body.prop(self, 'vector_scale')
+            source_body.prop(self, 'vector_addend')
 
 class ExportVectorField(bpy.types.Operator):
     '''Export vector field data to a .csv file'''
@@ -448,7 +452,7 @@ class ExportVectorField(bpy.types.Operator):
 
     def execute(self, context):
         # parse the vector field object
-        vf = get_obj_vector_field(context.object)
+        vf = get_obj_vector_field(context.object, context)
         if vf is None:
             self.report({'ERROR', 'ERROR_INVALID_INPUT', 'OPERATOR'},
                 f'No active vector field to export')
@@ -462,7 +466,7 @@ class ExportVectorField(bpy.types.Operator):
             return {'CANCELLED'}
 
         # retrieve data from vector field
-        data_wrangler = vf.cache_data(VFV_ATTR_VEC)
+        data_wrangler = vf.cache_data(VFV_ATTR_VEC, context)
         data = data_wrangler.tensor
         size = vf.size
         if size[2] == 1:
@@ -559,7 +563,7 @@ class VIEW3D_PT_vector_field_management(bpy.types.Panel):
         obj = context.active_object
         if not obj:
             return False
-        if not get_obj_vector_field(obj):
+        if not get_obj_vector_field(obj, context=None):
             return False
         return True
 
@@ -569,9 +573,10 @@ class VIEW3D_PT_vector_field_management(bpy.types.Panel):
 
         e_header, e_body = layout.panel(self.bl_idname + '_export')
         e_header.label(text='Exporting')
-        e_ops = e_body.column(align=True)
-        e_ops.operator(ExportVectorField.bl_idname, text='Export to CSV', icon='EXPORT')
-        # maybe more to come? in terms of animating values or something?
+        if e_body is not None:
+            e_ops = e_body.column(align=True)
+            e_ops.operator(ExportVectorField.bl_idname, text='Export to CSV', icon='EXPORT')
+            # maybe more to come? in terms of animating values or something?
 
 # ~~~~~~~~~~~~~~~~~~~~
 #     Registration

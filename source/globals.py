@@ -15,7 +15,7 @@ VFV_ADDON_NAME = bl_info.get('name')
 VFV_ATTR_VEC = 'value'
 
 # Default basic visualization values set relative to the object's size
-VFV_POINT_RADIUS_PER_UNIT = 0.25
+VFV_POINT_RADIUS_PER_UNIT = 0.055
 VFV_ARROW_SCALE_PER_UNIT = 0.95
 VFV_ARROW_WIDTH_PER_UNIT = 0.75
 
@@ -50,18 +50,24 @@ def get_this_addon():
     return mods[0]
 
 def get_pc_vector_field(pc: bpy.types.PointCloud) -> VectorFieldHandler:
-    if not isinstance(pc, bpy.types.PointCloud):
-        return None
-    # attempt to interpret it as a vector field
-    # (this is very low-cost)
-    try:
-        return vfhandler_from_pc_existing(pc)
-    except Exception:
-        return None
+    '''Parses a point cloud as a vector field'''
 
-def get_obj_vector_field(obj: bpy.types.Object) -> VectorFieldHandler:
+def get_obj_vector_field(
+    obj: bpy.types.Object,
+    context: bpy.types.Context=None,
+) -> VectorFieldHandler:
+    '''Parses an object as a vector field'''
     if not isinstance(obj, bpy.types.Object):
         return None
     if not obj.type == 'POINTCLOUD':
         return None
-    return get_pc_vector_field(obj.data)
+    # attempt to interpret it as a vector field
+    pc = obj.data
+    if not isinstance(pc, bpy.types.PointCloud):
+        return None
+    # (this is very low-cost)
+    try:
+        return vfhandler_from_pc_existing(obj, pc, context)
+    except Exception as e:
+        print(f'caught exception from vfhandler_from_pc_existing:\n- {e}')
+        return None

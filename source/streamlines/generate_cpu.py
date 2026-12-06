@@ -207,8 +207,9 @@ class _RandomIterator:
 # ~~~~~~~~~~~~~~~~~~~~
 
 def _generate(
-    seed_points: Iterator[np.ndarray],
+    context: bpy.types.Context,
     vf: VectorFieldHandler,
+    seed_points: Iterator[np.ndarray],
     step_size: float,
     iter_limit: int=200,
     name: str='Vector Field',
@@ -217,7 +218,7 @@ def _generate(
 
     # cache all data for quicker access
     bounds_min, bounds_max = vf.get_bounds()
-    vf_data = vf.cache_data(VFV_ATTR_VEC)
+    vf_data = vf.cache_data(VFV_ATTR_VEC, context)
     iter_data = _IterData(
         vf_data,
         step_size,
@@ -264,6 +265,7 @@ def _generate(
     return curve
 
 def generate_grid_cpu(
+    context: bpy.types.Context,
     vf: VectorFieldHandler,
     grid_size: list[int],
     step_size: float,
@@ -277,13 +279,15 @@ def generate_grid_cpu(
         if (bounds_max[i] - bounds_min[i] <= ZERO_WIDTH_DIM_THRESH):
             grid_size[i] = 1
     return _generate(
-        seed_points=_GridIterator(grid_size, bounds_min, bounds_max),
+        context=context,
         vf=vf,
+        seed_points=_GridIterator(grid_size, bounds_min, bounds_max),
         step_size=step_size,
         iter_limit=iter_limit,
         name=name)
 
 def generate_random_cpu(
+    context: bpy.types.Context,
     vf: VectorFieldHandler,
     seed: int,
     seed_count: int,
@@ -294,8 +298,9 @@ def generate_random_cpu(
     '''Generates simple streamlines from random seed points within the bounds'''
     bounds_min, bounds_max = vf.get_bounds()
     return _generate(
-        seed_points=_RandomIterator(seed_count, seed, bounds_min, bounds_max),
+        context=context,
         vf=vf,
+        seed_points=_RandomIterator(seed_count, seed, bounds_min, bounds_max),
         step_size=step_size,
         iter_limit=iter_limit,
         name=name)

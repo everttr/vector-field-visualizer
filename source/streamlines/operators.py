@@ -55,7 +55,7 @@ def poll_streamlines_generatable(context: bpy.types.Context, must_create_streaml
     if context.mode != 'OBJECT':
         return False
     # active object must be a valid vector field
-    vf = get_obj_vector_field(context.object)
+    vf = get_obj_vector_field(context.object, context=None)
     if vf is None:
         return False
     if must_create_streamlines and not vf.can_create_streamlines():
@@ -99,7 +99,7 @@ class CreateStreamlinesGridGPU(bpy.types.Operator):
 
     def execute(self, context):
         obj = context.object
-        vf = get_obj_vector_field(obj)
+        vf = get_obj_vector_field(obj, context)
 
         # fail if vector field invalid
         if not vf:
@@ -110,11 +110,12 @@ class CreateStreamlinesGridGPU(bpy.types.Operator):
         if not vf.can_create_streamlines():
             failed = True
             self.report({'ERROR', 'ERROR_INVALID_INPUT', 'OPERATOR'},
-                f'Selected vector field "{vf.pc.name}" cannot be visualized with streamlines')
+                f'Selected vector field "{vf.obj.name}" cannot be visualized with streamlines')
             return {'CANCELLED'}
 
         # make the corresponding streamlines
         s_curve = generate_grid_gpu(
+            context=context,
             vf=vf,
             grid_size=list(self.grid_size),
             step_size=self.step_size,
@@ -176,7 +177,7 @@ class CreateStreamlinesRandomGPU(bpy.types.Operator):
 
     def execute(self, context):
         obj = context.object
-        vf = get_obj_vector_field(obj)
+        vf = get_obj_vector_field(obj, context)
 
         # fail if vector field invalid
         if not vf:
@@ -187,11 +188,12 @@ class CreateStreamlinesRandomGPU(bpy.types.Operator):
         if not vf.can_create_streamlines():
             failed = True
             self.report({'ERROR', 'ERROR_INVALID_INPUT', 'OPERATOR'},
-                f'Selected vector field "{vf.pc.name}" cannot be visualized with streamlines')
+                f'Selected vector field "{vf.obj.name}" cannot be visualized with streamlines')
             return {'CANCELLED'}
 
         # make the corresponding streamlines
         s_curve = generate_random_gpu(
+            context=context,
             vf=vf,
             seed=None if self.seed == 0 else self.seed,
             seed_count=self.seed_count,
@@ -251,7 +253,7 @@ class CreateStreamlinesGridCPU(bpy.types.Operator):
 
     def execute(self, context):
         obj = context.object
-        vf = get_obj_vector_field(obj)
+        vf = get_obj_vector_field(obj, context)
 
         # fail if vector field invalid
         if not vf:
@@ -262,11 +264,12 @@ class CreateStreamlinesGridCPU(bpy.types.Operator):
         if not vf.can_create_streamlines():
             failed = True
             self.report({'ERROR', 'ERROR_INVALID_INPUT', 'OPERATOR'},
-                f'Selected vector field "{vf.pc.name}" cannot be visualized with streamlines')
+                f'Selected vector field "{vf.obj.name}" cannot be visualized with streamlines')
             return {'CANCELLED'}
 
         # make the corresponding streamlines
         s_curve = generate_grid_cpu(
+            context=context,
             vf=vf,
             grid_size=list(self.grid_size),
             step_size=self.step_size,
@@ -328,7 +331,7 @@ class CreateStreamlinesRandomCPU(bpy.types.Operator):
 
     def execute(self, context):
         obj = context.object
-        vf = get_obj_vector_field(obj)
+        vf = get_obj_vector_field(obj, context)
 
         # fail if vector field invalid
         if not vf:
@@ -339,11 +342,12 @@ class CreateStreamlinesRandomCPU(bpy.types.Operator):
         if not vf.can_create_streamlines():
             failed = True
             self.report({'ERROR', 'ERROR_INVALID_INPUT', 'OPERATOR'},
-                f'Selected vector field "{vf.pc.name}" cannot be visualized with streamlines')
+                f'Selected vector field "{vf.obj.name}" cannot be visualized with streamlines')
             return {'CANCELLED'}
 
         # make the corresponding streamlines
         s_curve = generate_random_cpu(
+            context=context,
             vf=vf,
             seed=None if self.seed == 0 else self.seed,
             seed_count=self.seed_count,
@@ -393,11 +397,12 @@ class VIEW3D_PT_streamline_management(bpy.types.Panel):
 
         c_header, c_body = layout.panel(self.bl_idname + '_creation')
         c_header.label(text='Creation')
-        c_ops = c_body.column(align=True)
-        c_ops.operator(CreateStreamlinesGridGPU.bl_idname, text='Grid (GPU)')
-        c_ops.operator(CreateStreamlinesRandomGPU.bl_idname, text='Random (GPU)')
-        c_ops.operator(CreateStreamlinesGridCPU.bl_idname, text='Grid (CPU)')
-        c_ops.operator(CreateStreamlinesRandomCPU.bl_idname, text='Random (CPU)')
+        if c_body is not None:
+            c_ops = c_body.column(align=True)
+            c_ops.operator(CreateStreamlinesGridGPU.bl_idname, text='Grid (GPU)')
+            c_ops.operator(CreateStreamlinesRandomGPU.bl_idname, text='Random (GPU)')
+            c_ops.operator(CreateStreamlinesGridCPU.bl_idname, text='Grid (CPU)')
+            c_ops.operator(CreateStreamlinesRandomCPU.bl_idname, text='Random (CPU)')
 
         ########################################################################
         # todo: get child streamline visualizations and allow regenerating them, etc.
@@ -405,8 +410,9 @@ class VIEW3D_PT_streamline_management(bpy.types.Panel):
         # layout.separator()
         # e_header, e_body = layout.panel(self.bl_idname + '_manage')
         # e_header.label(text='Manage Existing')
-        # e_list = e_body.column(align=True)
-        # e_body.label(text='(to be implemented!)')
+        # if e_body is not None:
+        #     e_list = e_body.column(align=True)
+        #     e_body.label(text='(to be implemented!)')
 
 # ~~~~~~~~~~~~~~~~~~~~
 #     Registration

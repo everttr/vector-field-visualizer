@@ -44,6 +44,7 @@ def _read_ssbo(ssbo, dtype: np.dtype, shape: tuple[int]=None):
 # ~~~~~~~~~~~~~~~~~~~~
 
 def _generate(
+    context: bpy.types.Context,
     vf: VectorFieldHandler,
     shader_wrapper: ComputeShaderWrapper,
     set_uniforms: Callable[[GPUShader], None],
@@ -64,7 +65,7 @@ def _generate(
     step_count = iter_limit
 
     # create the textures/buffers
-    data_wrangler = vf.cache_data(VFV_ATTR_VEC)
+    data_wrangler = vf.cache_data(VFV_ATTR_VEC, context)
     # (vec3 texture stored as RGBA32F, so we just add an uninitialized extra column)
     vf_data = np.pad(data_wrangler.tensor, [(0,0)] * len(data_dims) + [(0,1)], mode='empty')
     vf_texture = _ndarray_to_texture(vf_data)
@@ -110,6 +111,7 @@ def _generate(
 def _set_uniforms_grid(shader, seed_dims):
     shader.uniform_int('seed_dims', seed_dims)
 def generate_grid_gpu(
+    context: bpy.types.Context,
     vf: VectorFieldHandler,
     grid_size: list[int],
     step_size: float,
@@ -118,6 +120,7 @@ def generate_grid_gpu(
 ) -> bpy.types.Curve:
     seed_dims = np.array(grid_size)
     return _generate(
+        context=context,
         vf=vf,
         shader_wrapper=get_shader_grid(),
         set_uniforms=lambda shader: _set_uniforms_grid(shader, seed_dims),
@@ -131,6 +134,7 @@ def _set_uniforms_random(shader, seed, seed_count):
     shader.uniform_int('seed', seed)
     shader.uniform_int('seed_count', seed_count)
 def generate_random_gpu(
+    context: bpy.types.Context,
     vf: VectorFieldHandler,
     seed: int,
     seed_count: int,
@@ -142,6 +146,7 @@ def generate_random_gpu(
     # real_seed = int(np.array(np.random.bytes(4)).view(dtype=np.int32)) if seed is None else seed
     real_seed = np.random.randint(-10000, 10000) if seed is None else seed
     return _generate(
+        context=context,
         vf=vf,
         shader_wrapper=get_shader_random(),
         set_uniforms=lambda shader: _set_uniforms_random(shader, real_seed, seed_count),
