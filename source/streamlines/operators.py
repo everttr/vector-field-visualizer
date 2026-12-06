@@ -142,6 +142,85 @@ class CreateStreamlinesGridGPU(bpy.types.Operator):
         layout.prop(self, 'step_size')
         layout.prop(self, 'max_steps')
 
+class CreateStreamlinesRandomGPU(bpy.types.Operator):
+    '''Create a static, randomly seeded streamline visualization of active vector field (CPU)'''
+    bl_idname = 'vector_field.streamlines_create_gpu_random'
+    bl_label = 'Create Random Streamlines (GPU)'
+    bl_options = {'REGISTER', 'UNDO'}
+
+    seed: bpy.props.IntProperty(
+        name='Random Seed',
+        description='Seed for random number generator (0 for random)',
+        default=0,
+        )
+    seed_count: bpy.props.IntProperty(
+        name='Seed Count',
+        description='Number of streamlines to seed',
+        default=512,
+        min=1,
+        )
+    step_size: bpy.props.FloatProperty(
+        name='Step Size',
+        description='Size of simulated steps',
+        default=STEP_SIZE_DEFAULT,
+        min=0.00001,
+        precision=3,
+        )
+    max_steps: bpy.props.IntProperty(
+        name='Maximum Steps',
+        description='Maximum number of steps a streamline can simulate in either direction',
+        default=MAX_STEPS_DEFAULT,
+        min=1,
+        )
+
+    @classmethod
+    def poll(cls, context) -> bool:
+        return poll_streamlines_generatable(context)
+
+    def execute(self, context):
+        obj = context.object
+        vf = get_obj_vector_field(obj)
+
+        # fail if vector field invalid
+        if not vf:
+            failed = True
+            self.report({'ERROR', 'ERROR_INVALID_INPUT', 'OPERATOR'},
+                f'Selected object "{obj.name}" is not a vector field (point cloud)')
+            return {'CANCELLED'}
+        if not vf.can_create_streamlines():
+            failed = True
+            self.report({'ERROR', 'ERROR_INVALID_INPUT', 'OPERATOR'},
+                f'Selected vector field "{vf.pc.name}" cannot be visualized with streamlines')
+            return {'CANCELLED'}
+
+        # make the corresponding streamlines
+        s_curve = generate_random_gpu(
+            vf=vf,
+            seed=None if self.seed == 0 else self.seed,
+            seed_count=self.seed_count,
+            step_size=self.step_size,
+            iter_limit=self.max_steps,
+            name=obj.name)
+        create_streamline_object(context, 'Random', StreamlineGenPair(obj, s_curve))
+
+        return {'FINISHED'}
+
+    def invoke(self, context, event):
+        wm = context.window_manager
+        return wm.invoke_props_dialog(self)
+
+    def draw(self, context):
+        layout = self.layout
+        layout.operator_context = 'INVOKE_REGION_WIN'
+
+        layout.label(text='Seeding')
+        layout.prop(self, 'seed')
+        layout.prop(self, 'seed_count')
+        layout.separator()
+        layout.label(text='Streamline Sim')
+        layout.prop(self, 'step_size')
+        layout.prop(self, 'max_steps')
+
 class CreateStreamlinesGridCPU(bpy.types.Operator):
     '''Create a static, grid seeded streamline visualization of active vector field (CPU)'''
     bl_idname = 'vector_field.streamlines_create_cpu_grid'
@@ -324,6 +403,7 @@ class VIEW3D_PT_streamline_management(bpy.types.Panel):
         c_header.label(text='Creation')
         c_ops = c_body.column(align=True)
         c_ops.operator(CreateStreamlinesGridGPU.bl_idname, text='Grid (GPU)')
+        c_ops.operator(CreateStreamlinesRandomGPU.bl_idname, text='Random (GPU)')
         c_ops.operator(CreateStreamlinesGridCPU.bl_idname, text='Grid (CPU)')
         c_ops.operator(CreateStreamlinesRandomCPU.bl_idname, text='Random (CPU)')
 
@@ -340,6 +420,7 @@ class VIEW3D_PT_streamline_management(bpy.types.Panel):
 
 classes = [
     CreateStreamlinesGridGPU,
+    CreateStreamlinesRandomGPU,
     CreateStreamlinesGridCPU,
     CreateStreamlinesRandomCPU,
     VIEW3D_PT_streamline_management,

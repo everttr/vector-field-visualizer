@@ -44,10 +44,12 @@ def create_curve_from_streamlines(
         points.foreach_set('handle_left_type', np.full(len(streamline), handle_type_left, dtype=np.int8))
         points.foreach_set('handle_right_type', np.full(len(streamline), handle_type_right, dtype=np.int8))
 
-    # (unfortunately the curve doesn't update its interpolation after foreach_set,
-    #   and I can't figure out how to force an update, to the user has to do it manually...)
     if interpolation:
         # enable (minimal) interpolation
         curve.resolution_u = 3
+        # (unfortunately the curve doesn't update its interpolation after foreach_set,
+        #   so we have to force each spline to update by setting a property)
+        for spline in curve.splines:
+            spline.bezier_points[0].handle_left_type = 'AUTO'
 
     return curve

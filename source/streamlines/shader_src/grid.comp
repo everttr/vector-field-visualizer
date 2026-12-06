@@ -34,8 +34,6 @@ void main()
             break;
 
         // Write streamline point output
-        // sl_points[points_index + i] = vec3(ivec3(seed_index, seed_index, seed_index));
-        // sl_points[points_index + i] = (start + vec3(0, 0, 0.01 * i)) * world_dims;
         sl_points[points_index + i] = p * world_dims;
     }
     // Record (exclusive) end index
@@ -57,8 +55,6 @@ void main()
             break;
 
         // Write streamline point output
-        // sl_points[points_index + i] = vec3(ivec3(seed_index, seed_index, seed_index));
-        // sl_points[points_index + i] = (start + vec3(0, 0, 0.01 * i)) * world_dims;
         sl_points[points_index + i] = p * world_dims;
     }
     // Record (exclusive) end index
