@@ -46,10 +46,10 @@ def read_ssbo(ssbo, dtype: np.dtype, shape: tuple[int]=None) -> np.ndarray:
 # ~~~~~~~~~~~~~~~~~~~~
 
 SHADER_SRC_PATH = Path(__file__).parent / 'shader_src'
-SHADER_FILE_GRID = 'grid.comp'
-SHADER_FILE_RAND = 'rand.comp'
-SHADER_FILE_ENTROPY_FIELD = 'entropy_field.comp'
-SHADER_FILE_PRIORITY = 'priority.comp'
+SHADER_FILE_GRID = 'grid.glsl'
+SHADER_FILE_RAND = 'rand.glsl'
+SHADER_FILE_ENTROPY_FIELD = 'entropy_field.glsl'
+SHADER_FILE_PRIORITY = 'priority.glsl'
 
 GRID_LOCAL_GROUP_SIZE = (4, 4, 4) # product must be under min of 1024 (might need to fiddle with for performance)
 GRID_SHADER = None
