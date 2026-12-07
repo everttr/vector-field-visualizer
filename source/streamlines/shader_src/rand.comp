@@ -34,7 +34,7 @@ void main()
     for (i = 0; i < step_count; ++i)
     {
         // Step vector just a little
-        v = normalize(vec3(texture(vf_input, p))) / world_dims;
+        v = normalize(vec3(texture(vf_data, p))) / world_dims;
         p += v * step_size;
 
         // Boundary condition
@@ -55,7 +55,7 @@ void main()
     for (i = 0; i < step_count; ++i)
     {
         // Step vector just a little
-        v = normalize(vec3(texture(vf_input, p))) / world_dims;
+        v = normalize(vec3(texture(vf_data, p))) / world_dims;
         p += v * -step_size;
 
         // Boundary condition

@@ -145,6 +145,7 @@ class VectorFieldHandler:
     size: tuple[int]
     dims: tuple[float]
     bounds_min: npt.ArrayLike
+    data_wrangler: VectorFieldDataWrangler
 
     def __init__(self,
         obj: bpy.types.Object,
@@ -155,6 +156,7 @@ class VectorFieldHandler:
         self.obj = obj
         self.size = size
         self.dims = dims
+        self.data_wrangler = None
         if context is None:
             self.bounds_min = None
         else:
@@ -181,22 +183,27 @@ class VectorFieldHandler:
             raise Exception('No context provided to retrieve bounds of evaluated vector field')
         return (self.bounds_min, self.bounds_min + mathutils.Vector(self.dims))
 
-    def cache_data(self, attr_name: str, context: bpy.types.Context) -> VectorFieldDataWrangler:
+    def cache_data(self, attr_name: str, context: bpy.types.Context, force_regenerate: bool=False) -> VectorFieldDataWrangler:
         '''Caches current vector field data into a wrangler object which can efficiently read tensor'''
-        # evaluated geometry invalidated the moment any reference is lost, so we can't encapsulate this!
-        d = context.view_layer.depsgraph
-        e = d.objects[self.obj.name_full].evaluated_geometry()
-        pc = e.pointcloud
-        # attribute parameter only here to avoid annoying circular import (global module import these classes)
-        attr = pc.attributes[attr_name]
-        vf_data = np.zeros((len(pc.points) * 3), dtype=np.float32)
-        attr.data.foreach_get('vector', vf_data)
-        vf_data = vf_data.reshape(self.size + (3,))
-        no_zeros_dims = np.array(self.dims)
-        no_zeros_dims[no_zeros_dims==0] = 1
-        return VectorFieldDataWrangler(
-            vf_data,
-            to_pointspace=np.divide(np.array(self.size) - 1, no_zeros_dims))
+        if self.data_wrangler is None or force_regenerate:
+            # evaluated geometry invalidated the moment any reference is lost, so we can't encapsulate this!
+            d = context.view_layer.depsgraph
+            e = d.objects[self.obj.name_full].evaluated_geometry()
+            pc = e.pointcloud
+            # attribute parameter only here to avoid annoying circular import (global module import these classes)
+            attr = pc.attributes[attr_name]
+            vf_data = np.zeros((len(pc.points) * 3), dtype=np.float32)
+            attr.data.foreach_get('vector', vf_data)
+            vf_data = vf_data.reshape(self.size + (3,))
+            no_zeros_dims = np.array(self.dims)
+            no_zeros_dims[no_zeros_dims==0] = 1
+            self.data_wrangler = VectorFieldDataWrangler(vf_data,
+                to_pointspace=np.divide(np.array(self.size) - 1, no_zeros_dims))
+        return self.data_wrangler
+
+    def invalidate_cache(self):
+        '''Invalidates any cached data about the vector field's evaluated values'''
+        self.data_wrangler = None
 
 # ~~~~~~~~~~~~~~~~~~~~
 #      Functions

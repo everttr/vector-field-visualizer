@@ -213,7 +213,8 @@ def _generate(
     step_size: float,
     iter_limit: int=200,
     name: str='Vector Field',
-) -> bpy.types.Curve:
+    output_curve: bool=True,
+) -> bpy.types.Curve | np.ndarray:
     '''Generates simple streamlines from the given seed points'''
 
     # cache all data for quicker access
@@ -259,6 +260,10 @@ def _generate(
         elif DEBUG_PRINTING:
             print(f'- not added, streamline invalid')
 
+    # if for internal use, output raw data
+    if not output_curve:
+        return streamlines
+
     # convert to curve data
     curve = create_curve_from_streamlines(f'{name} Random', streamlines)
 
@@ -270,8 +275,9 @@ def generate_grid_cpu(
     grid_size: list[int],
     step_size: float,
     iter_limit: int=200,
-    name: str='Vector Field'
-) -> bpy.types.Curve:
+    name: str='Vector Field',
+    output_curve: bool=True,
+) -> bpy.types.Curve | np.ndarray:
     '''Generates simple streamlines from regular grid points within the bounds'''
     bounds_min, bounds_max = vf.get_bounds()
     # squash requested grid axes if there's no room for them
@@ -284,7 +290,9 @@ def generate_grid_cpu(
         seed_points=_GridIterator(grid_size, bounds_min, bounds_max),
         step_size=step_size,
         iter_limit=iter_limit,
-        name=name)
+        name=name,
+        output_curve=output_curve,
+    )
 
 def generate_random_cpu(
     context: bpy.types.Context,
@@ -293,8 +301,9 @@ def generate_random_cpu(
     seed_count: int,
     step_size: float,
     iter_limit: int=200,
-    name: str='Vector Field'
-) -> bpy.types.Curve:
+    name: str='Vector Field',
+    output_curve: bool=True,
+) -> bpy.types.Curve | np.ndarray:
     '''Generates simple streamlines from random seed points within the bounds'''
     bounds_min, bounds_max = vf.get_bounds()
     return _generate(
@@ -303,4 +312,6 @@ def generate_random_cpu(
         seed_points=_RandomIterator(seed_count, seed, bounds_min, bounds_max),
         step_size=step_size,
         iter_limit=iter_limit,
-        name=name)
+        name=name
+        output_curve=output_curve,
+    )
