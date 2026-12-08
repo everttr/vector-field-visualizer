@@ -39,7 +39,7 @@ def _generate(
     data_wrangler = vf.cache_data(VFV_ATTR_VEC, context)
     # (vec3 texture stored as RGBA32F, so we just add an uninitialized extra column)
     vf_data = np.pad(data_wrangler.tensor, [(0,0)] * len(data_dims) + [(0,1)], mode='empty')
-    vf_texture = ndarray_to_texture(vf_data)
+    vf_texture = ndarray_to_texture(vf_data, type='FLOAT', vec_size=4)
     sl_points_ssbo = size_to_ssbo(2 * seed_count * step_count * 4, type='FLOAT') # (vec3 buffer stored as vec4)
     sl_ends_ssbo = size_to_ssbo(2 * seed_count, type='INT')
 

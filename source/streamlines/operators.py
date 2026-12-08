@@ -81,7 +81,7 @@ class CreateStreamlinesViewpoint(bpy.types.Operator):
     candidates_seed_count: bpy.props.IntProperty(
         name='Seed Count',
         description='Number of candidate streamlines to seed',
-        default=512,
+        default=2048,
         min=1,
         )
     step_size: bpy.props.FloatProperty(
@@ -90,6 +90,7 @@ class CreateStreamlinesViewpoint(bpy.types.Operator):
         default=STEP_SIZE_DEFAULT,
         min=0.00001,
         precision=3,
+        subtype='DISTANCE',
         )
     max_steps: bpy.props.IntProperty(
         name='Maximum Steps',
@@ -97,9 +98,31 @@ class CreateStreamlinesViewpoint(bpy.types.Operator):
         default=MAX_STEPS_DEFAULT,
         min=1,
         )
-    ##################################################################
-    # then some properties about the other arguments!
-    ##################################################################
+    def camera_name_search(self, context, edit_text: str):
+        return [o.name_full for o in context.scene.objects if o.type == 'CAMERA']
+    camera_obj_name: bpy.props.StringProperty(
+        name='Camera',
+        description='Camera object whose view projection is used to optimize the streamlines shown',
+        search=camera_name_search,
+        search_options={'SORT'},
+        )
+    candidates_chosen: bpy.props.FloatProperty(
+        name='Candidates Chosen',
+        description='Proportion of best candidate streamlines to display in final visualization',
+        default=0.1,
+        min=0.0,
+        max=1.0,
+        precision=3,
+        subtype='FACTOR',
+        )
+    entropy_framebuffer_res: bpy.props.IntProperty(
+        name='Entropy Resolution',
+        description='Resolution of the calculated entropy framebuffer used internally',
+        default=256,
+        min=32,
+        max=1024,
+        subtype='PIXEL',
+        )
 
     @classmethod
     def poll(cls, context) -> bool:
@@ -121,23 +144,34 @@ class CreateStreamlinesViewpoint(bpy.types.Operator):
                 f'Selected vector field "{vf.obj.name}" cannot be visualized with streamlines')
             return {'CANCELLED'}
 
+        # fetch the specified camera
+        try:
+            camera_obj = bpy.data.objects[self.camera_obj_name]
+        except Exception:
+            self.report({'ERROR', 'ERROR_INVALID_INPUT', 'OPERATOR'},
+                f'Camera object "{self.camera_obj_name}" doesn\'t exist')
+            return {'CANCELLED'}
+
         # make the corresponding streamlines
         s_curve = generate_viewpoint(
             context=context,
+            camera=camera_obj,
             vf=vf,
-            candidates_seed=candidates_seed,
-            candidates_seed_count=candidates_seed_count,
+            candidates_seed=self.candidates_seed,
+            candidates_seed_count=self.candidates_seed_count,
             step_size=self.step_size,
             iter_limit=self.max_steps,
-            ##################################################################
-            # the others too!
-            ##################################################################
+            entropy_framebuffer_res=self.entropy_framebuffer_res,
+            candidates_chosen=self.candidates_chosen,
             name=obj.name)
         create_streamline_object(context, 'Viewpoint', StreamlineGenPair(obj, s_curve))
 
         return {'FINISHED'}
 
     def invoke(self, context, event):
+        # set default camera to the active one, if one exists
+        if context.scene is not None and context.scene.camera is not None:
+            self.camera_obj_name = context.scene.camera.name_full
         wm = context.window_manager
         return wm.invoke_props_dialog(self)
 
@@ -151,11 +185,10 @@ class CreateStreamlinesViewpoint(bpy.types.Operator):
         layout.prop(self, 'step_size')
         layout.prop(self, 'max_steps')
         layout.separator()
-        layout.label(text='Density Culling')
-        ##################################################################
-        # the others too!
-        layout.label(text='tbd!')
-        ##################################################################
+        layout.label(text='Viewpoint Optimization')
+        layout.prop(self, 'camera_obj_name')
+        layout.prop(self, 'candidates_chosen')
+        layout.prop(self, 'entropy_framebuffer_res')
 
 class CreateStreamlinesGridGPU(bpy.types.Operator):
     '''Create a static, grid seeded streamline visualization of active vector field (CPU)'''
@@ -176,6 +209,7 @@ class CreateStreamlinesGridGPU(bpy.types.Operator):
         default=STEP_SIZE_DEFAULT,
         min=0.00001,
         precision=3,
+        subtype='DISTANCE',
         )
     max_steps: bpy.props.IntProperty(
         name='Maximum Steps',
@@ -254,6 +288,7 @@ class CreateStreamlinesRandomGPU(bpy.types.Operator):
         default=STEP_SIZE_DEFAULT,
         min=0.00001,
         precision=3,
+        subtype='DISTANCE',
         )
     max_steps: bpy.props.IntProperty(
         name='Maximum Steps',
@@ -330,6 +365,7 @@ class CreateStreamlinesGridCPU(bpy.types.Operator):
         default=STEP_SIZE_DEFAULT,
         min=0.00001,
         precision=3,
+        subtype='DISTANCE',
         )
     max_steps: bpy.props.IntProperty(
         name='Maximum Steps',
@@ -408,6 +444,7 @@ class CreateStreamlinesRandomCPU(bpy.types.Operator):
         default=STEP_SIZE_DEFAULT,
         min=0.00001,
         precision=3,
+        subtype='DISTANCE',
         )
     max_steps: bpy.props.IntProperty(
         name='Maximum Steps',

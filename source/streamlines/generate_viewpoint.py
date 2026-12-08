@@ -1,8 +1,9 @@
 import bpy
 import gpu
 import numpy as np
-# from gpu.types import GPUTexture, Buffer, GPUStorageBuf, GPUShader
+import numpy.typing as npt
 from math import ceil
+from mathutils import Matrix, Vector
 from ..globals import *
 from ..vector_field.lib import *
 from .lib import *
@@ -19,21 +20,95 @@ __all__ = [
 #       doi: https://doi.org/10.1109/TVCG.2010.212
 
 # ~~~~~~~~~~~~~~~~~~~~
+#        Helpers
+# ~~~~~~~~~~~~~~~~~~~~
+
+def normalize_proj_matrix(
+    matrix: Matrix,
+    bounds_min: npt.ArrayLike,
+    bounds_max: npt.ArrayLike,
+    normalize_z: bool=False, # depth normalization not necessary
+) -> Matrix:
+    '''Normalizes a projection matrix so its outputs are [0,1] for all points within bounds'''
+    # calculate where bounds lie in image space
+    corners_local = [
+        Vector(bounds_min),                                    # min, min, min
+        Vector((bounds_min[0], bounds_min[1], bounds_max[2])), # min, min, max
+        Vector((bounds_min[0], bounds_max[1], bounds_min[2])), # min, max, min
+        Vector((bounds_min[0], bounds_max[1], bounds_max[2])), # min, max, max
+        Vector((bounds_max[0], bounds_min[1], bounds_min[2])), # max, min, min
+        Vector((bounds_max[0], bounds_min[1], bounds_max[2])), # max, min, max
+        Vector((bounds_max[0], bounds_max[1], bounds_min[2])), # max, max, min
+        Vector(bounds_max),                                    # max, max, max
+    ]
+    corners_img = np.array([np.array(matrix @ corner) for corner in corners_local])
+    for i, c in enumerate(corners_img):
+        print(f'- [corner_img i]: {c}')
+        if c[2] <= 0: # depth <= 0 means point behind camera
+            raise Exception('Vector field not wholly visible in provided camera')
+
+    # calculate extrema
+    min_x = np.min(corners_img[:, 0])
+    max_x = np.max(corners_img[:, 0])
+    len_x = max_x - min_x
+    min_y = np.min(corners_img[:, 1])
+    max_y = np.max(corners_img[:, 1])
+    len_y = max_y - min_y
+    if normalize_z:
+        min_z = np.min(corners_img[:, 2])
+        max_z = np.max(corners_img[:, 2])
+        len_z = max_z - min_z
+
+    # alter matrix accordingly
+    matrix[0][0] /= len_x
+    matrix[0][1] /= len_x
+    matrix[0][2] /= len_x
+    matrix[0][3] -= min_x
+    matrix[1][0] /= len_y
+    matrix[1][1] /= len_y
+    matrix[1][2] /= len_y
+    matrix[1][3] -= min_y
+    if normalize_z:
+        matrix[2][0] /= len_z
+        matrix[2][1] /= len_z
+        matrix[2][2] /= len_z
+        matrix[2][3] -= min_z
+
+    return matrix
+
+# ~~~~~~~~~~~~~~~~~~~~
 #    Big Function(s)
 # ~~~~~~~~~~~~~~~~~~~~
 
 def generate_viewpoint(
     context: bpy.types.Context,
+    camera: bpy.types.Object,
     vf: VectorFieldHandler,
     candidates_seed: int,
     candidates_seed_count: int,
     step_size: float,
     iter_limit: int=200,
-    # something about max density
+    entropy_framebuffer_res: int=256,
     candidates_chosen: float=0.1,
     name: str='Vector Field'
 ) -> bpy.types.Curve:
     '''Generates streamlines as to maximize visibility of features to the provided viewing point'''
+    # preliminary input checking
+    if camera is None:
+        raise Exception('No camera provided');
+    if camera.type != 'CAMERA':
+        raise Exception('Provided camera object is not a camera');
+    # calculate projection matrix from the vector field's local coords to the camera's image coords
+    proj_mat = camera.calc_matrix_camera(context.view_layer.depsgraph)
+    print(f'base-camera matrix:\n{proj_mat}')
+    proj_mat = camera.convert_space(matrix=proj_mat, from_space='LOCAL', to_space='WORLD')
+    print(f'world-to-camera matrix:\n{proj_mat}')
+    proj_mat = vf.obj.convert_space(matrix=proj_mat, from_space='WORLD', to_space='LOCAL')
+    print(f'local-to-camera matrix:\n{proj_mat}')
+    # normalize matrix so projected VF points always lie in [0, 1] for XY plane
+    bounds_min, bounds_max = vf.get_bounds()
+    proj_mat = normalize_proj_matrix(proj_mat, bounds_min, bounds_max)
+
     # ~~~~~~~~~~~~~~~~~~~~
     # generate many potential streamlines
     # ~~~~~~~~~~~~~~~~~~~~
@@ -50,56 +125,36 @@ def generate_viewpoint(
 
     # ~~~~~~~~~~~~~~~~~~~~
     # calculate view-independent entropy field
+    #   & view-dependent maximum entropy framebuffer (MEF)
     # ~~~~~~~~~~~~~~~~~~~~
-
     # prepare inputs
     shader_wrapper = get_shader_entropy_field()
     efield_size = np.subtract(vf.size, 1, dtype=np.int32)
     efield_totalsize = int(np.prod(efield_size, dtype=np.int32))
     world_dims = np.array(vf.dims)
-    data_dims = np.array(vf.size)
+    MEP_size = (entropy_framebuffer_res, entropy_framebuffer_res)
 
     # create buffers
-    entropy_ssbo = size_to_ssbo(efield_totalsize, type='FLOAT')
+    entropy_texture = size_to_texture(efield_size, type='INT')
+    MEP_val_texture = size_to_texture(MEP_size, type='INT')
+    MEP_depth_texture = size_to_texture(MEP_size, type='INT')
 
     # dispatch it!
     shader = shader_wrapper.shader
     local_group_size = shader_wrapper.local_group_size
     shader.bind()
     shader.uniform_sampler('vf_data', vf_texture)
-    shader.storage_block('entropy', entropy_ssbo)
+    shader.image('entropy', entropy_texture)
+    shader.image('MEP_val', MEP_val_texture)
+    shader.image('MEP_depth', MEP_depth_texture)
     shader.uniform_float('world_dims', world_dims)
-    shader.uniform_float('data_dims', data_dims)
+    shader.uniform_float('local_to_camera_mat', proj_mat)
     gpu.compute.dispatch(
         shader,
         ceil(efield_size[0] / local_group_size[0]),
         ceil(efield_size[1] / local_group_size[1]),
         ceil(efield_size[2] / local_group_size[2])
     )
-
-    # our output is in entropy_ssbo,
-    entropy = read_ssbo(entropy_ssbo, dtype=np.float32, shape=efield_size)
-
-    # ~~~~~~~~~~~~~~~~~~~~
-    # calculate maximum entropy framebuffer (MEF)
-    # ~~~~~~~~~~~~~~~~~~~~
-    # (able to do on CPU? requires ray intersections with entropy field grid)
-
-    #########################################################
-    # todo: implement me!
-    #
-    # input:
-    #   framebuffer_width: int
-    #   framebuffer_height: int (or maybe another way of calculating size)
-    #   entropy field: efield_size, dtype=np.float32
-    #   camera object: bpy.types.Object
-    #   - use obj.calc_matrix_camera(depsgraph: bpy.types.Depsgraph)
-    #   - https://docs.blender.org/api/current/bpy.types.Object.html#bpy.types.Object.calc_matrix_camera
-    #   - maybe error check projection of pointcloud's bounding box corners to make sure everything's even visible
-    # output:
-    #   MEP_val: [framebuffer_width, framebuffer_width], dtype=np.float32
-    #   MEP_depth: [framebuffer_width, framebuffer_width], dtype=np.float32
-    #########################################################
 
     # ~~~~~~~~~~~~~~~~~~~~
     # calculate priority for each potential streamline (omaga_s)
@@ -116,10 +171,7 @@ def generate_viewpoint(
         sl_points[i, :len(s), :3] = s
         sl_ends[i] = len(s)
 
-    # create buffers
-    entropy_texture = ndarray_to_texture(entropy)
-    MEP_val_texture = ndarray_to_texture(MEP_val)
-    MEP_depth_texture = ndarray_to_texture(MEP_depth)
+    # create buffers (most stuff is already on the GPU though)
     sl_points_ssbo = ndarray_to_ssbo(sl_points, type='FLOAT')
     sl_ends_ssbo = ndarray_to_ssbo(sl_ends, type='INT')
     priority_ssbo = size_to_ssbo(len(candidate_streamlines), type='INT')
@@ -137,6 +189,7 @@ def generate_viewpoint(
     shader.uniform_float('world_dims', world_dims)
     shader.uniform_int('max_points', max_streamline_len)
     shader.uniform_int('num_streamlines', len(candidate_streamlines))
+    shader.uniform_float('local_to_camera_mat', proj_mat)
     gpu.compute.dispatch(
         shader, ceil(len(candidate_streamlines) / local_group_size[0]), 1, 1)
 
@@ -151,13 +204,14 @@ def generate_viewpoint(
     # todo: this selection algorithm, as described above
     # ~~~~~~~~~~~~~~~~~~~~
     order = np.argsort(priorities, axis=0, descending=True)
-    selected = order[:ceil(len(candidate_streamlines) * candidates_chosen)]
+    selected = order[:min(len(candidate_streamlines)-1,
+        max(0, ceil(len(candidate_streamlines) * candidates_chosen)))]
     streamlines = candidate_streamlines[selected]
 
     # ~~~~~~~~~~~~~~~~~~~~
     # convert to curve data
     # ~~~~~~~~~~~~~~~~~~~~
-    curve = create_curve_from_streamlines(f'{name} Random', streamlines)
+    curve = create_curve_from_streamlines(f'{name} Viewpoint', streamlines)
 
     return curve
 

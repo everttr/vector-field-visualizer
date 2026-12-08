@@ -312,6 +312,6 @@ def generate_random_cpu(
         seed_points=_RandomIterator(seed_count, seed, bounds_min, bounds_max),
         step_size=step_size,
         iter_limit=iter_limit,
-        name=name
+        name=name,
         output_curve=output_curve,
     )

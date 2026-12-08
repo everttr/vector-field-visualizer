@@ -1,26 +1,41 @@
 import bpy
 import gpu
+import numpy as np
 from gpu.types import GPUShaderCreateInfo, GPUShader, GPUTexture, GPUStorageBuf, Buffer
 from pathlib import Path
 
 __all__ = [
     'ndarray_to_texture',
+    'ndarray_to_ssbo',
+    'size_to_texture',
     'size_to_ssbo',
     'read_ssbo',
     'ComputeShaderWrapper',
     'get_shader_grid',
     'get_shader_random',
+    'get_shader_entropy_field',
+    'get_shader_priority',
 ]
 
 # ~~~~~~~~~~~~~~~~~~~~
 #       Helpers
 # ~~~~~~~~~~~~~~~~~~~~
 
-def ndarray_to_texture(arr: np.ndarray) -> GPUTexture:
-    vec_size = arr.shape[-1]
-    pixel_format = {1:'R32F', 2:'RG32F', 4:'RGBA32F'}[vec_size] # no RGB32F... this is why we use SSBOs...
+_PIXEL_FORMAT_DICT = {
+    'FLOAT':{1:'R32F', 2:'RG32F', 4:'RGBA32F'},
+    'INT':{1:'R32I', 2:'RG32I', 4:'RGBA32I'},
+    'UINT':{1:'R32UI', 2:'RG32UI', 4:'RGBA32UI'},
+} # no RGB32X? this is why we use SSBOs...
 
-    buffer = Buffer('FLOAT', arr.shape, arr)
+def ndarray_to_texture(arr: np.ndarray, type: str, vec_size: int=1) -> GPUTexture:
+    if vec_size > 1:
+        texture_dims = arr.shape[:-1]
+    else:
+        texture_dims = arr.shape
+    vec_size = arr.shape[-1] if len(arr.shape)>1 else 1
+    pixel_format = _PIXEL_FORMAT_DICT[type][vec_size]
+
+    buffer = Buffer(type, arr.shape, arr)
     texture = GPUTexture(size=(arr.shape[0], arr.shape[1], arr.shape[2]), layers=0, format=pixel_format, data=buffer)
     # texture.mipmap_mode(False, False) # either the documentation is wrong or this function is bugged
     texture.filter_mode(True) # just a boolean? sure, I guess
@@ -29,6 +44,19 @@ def ndarray_to_texture(arr: np.ndarray) -> GPUTexture:
 def ndarray_to_ssbo(arr: np.ndarray, type: str) -> GPUStorageBuf:
     buffer = Buffer(type, arr.shape, arr)
     return GPUStorageBuf(buffer)
+
+def size_to_texture(size: tuple[int], type: str, vec_size: int=1) -> GPUTexture:
+    if vec_size > 1:
+        texture_dims = arr.shape[:-1]
+    else:
+        texture_dims = arr.shape
+    pixel_format = _PIXEL_FORMAT_DICT[type][vec_size]
+
+    buffer = Buffer(type, size)
+    texture = GPUTexture(size=texture_dims, layers=0, format=pixel_format, data=buffer)
+    # texture.mipmap_mode(False, False) # either the documentation is wrong or this function is bugged
+    texture.filter_mode(True) # just a boolean? sure, I guess
+    return texture
 
 def size_to_ssbo(size: int, type: str) -> GPUStorageBuf:
     buffer = Buffer(type, size)
@@ -129,10 +157,14 @@ def get_shader_entropy_field() -> ComputeShaderWrapper:
     if ENTROPY_FIELD_SHADER is None:
         shader_info = GPUShaderCreateInfo()
         shader_info.sampler(0, 'FLOAT_3D', 'vf_data')
-        shader_info.storage_buf(0, 'float', 'entropy[]', qualifiers={'WRITE'})
-        shader_info.push_constant('IVEC3', 'data_dims')
+        shader_info.image(0, 'R32I', 'INT_3D', 'entropy', qualifiers={'READ', 'WRITE'}) # ditto v (but this one's atomic for a dumb reason)
+        shader_info.image(1, 'R32I', 'INT_2D', 'MEP_val', qualifiers={'READ', 'WRITE'}) # atomic operations count as both reads & writes
+        shader_info.image(2, 'R32I', 'INT_2D', 'MEP_depth', qualifiers={'READ', 'WRITE'}) # ditto ^
         shader_info.push_constant('VEC3', 'world_dims')
+        shader_info.push_constant('MAT4', 'local_to_camera_mat')
         shader_info.define('HISTOGRAM_LEN', '8') # might be good to fiddle with this number
+        shader_info.define('DEPTH_INT_SCALE', '10000')
+        shader_info.define('ENTROPY_INT_SCALE', '100000')
         shader_info.local_group_size(ENTROPY_FIELD_LOCAL_GROUP_SIZE[0], ENTROPY_FIELD_LOCAL_GROUP_SIZE[1], ENTROPY_FIELD_LOCAL_GROUP_SIZE[2])
         with (SHADER_SRC_PATH / SHADER_FILE_ENTROPY_FIELD).open('rt') as f:
             shader_info.compute_source(f.read())
@@ -158,7 +190,7 @@ def get_shader_priority() -> ComputeShaderWrapper:
         shader_info.push_constant('VEC3', 'world_dims')
         shader_info.push_constant('UINT', 'max_points')
         shader_info.push_constant('UINT', 'num_streamlines')
-        shader_info.push_constant('MAT4', 'proj_mat')
+        shader_info.push_constant('MAT4', 'local_to_camera_mat')
         shader_info.local_group_size(PRIORITY_LOCAL_GROUP_SIZE[0], PRIORITY_LOCAL_GROUP_SIZE[1], PRIORITY_LOCAL_GROUP_SIZE[2])
         with (SHADER_SRC_PATH / SHADER_FILE_PRIORITY).open('rt') as f:
             shader_info.compute_source(f.read())
