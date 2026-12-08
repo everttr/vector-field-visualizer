@@ -151,18 +151,18 @@ def generate_viewpoint(
         ceil(efield_size[2] / local_group_size[2])
     )
 
-    ##########################################################################################
-    # debug! don't need to read data from GPU in production!
-    # notes: I think the normalization of the projection matrix is going wrong,
-    #   the coordinates the shader is computing are NOT normalized whatsoever...
-    ##########################################################################################
-    entropy_data = read_from_gpu(entropy_texture, dtype=np.float32, shape=efield_size)
-    print(f'entropy_data:\n{entropy_data}')
-    MEP_val_data = read_from_gpu(MEP_val_texture, dtype=np.float32, shape=MEP_size)
-    print(f'MEP_val_data:\n{MEP_val_data}')
-    MEP_depth_data = read_from_gpu(MEP_depth_texture, dtype=np.float32, shape=MEP_size)
-    print(f'MEP_depth_data:\n{MEP_depth_data}')
-    ##########################################################################################
+    # ##########################################################################################
+    # # debug! don't need to read data from GPU in production!
+    # # notes: I think the normalization of the projection matrix is going wrong,
+    # #   the coordinates the shader is computing are NOT normalized whatsoever...
+    # ##########################################################################################
+    # entropy_data = read_from_gpu(entropy_texture, dtype=np.float32, shape=efield_size)
+    # print(f'entropy_data:\n{entropy_data}')
+    # MEP_val_data = read_from_gpu(MEP_val_texture, dtype=np.float32, shape=MEP_size)
+    # print(f'MEP_val_data (nonzero):\n{MEP_val_data[MEP_val_data.nonzero()]}')
+    # MEP_depth_data = read_from_gpu(MEP_depth_texture, dtype=np.float32, shape=MEP_size)
+    # print(f'MEP_depth_data (nonzero):\n{MEP_depth_data[MEP_depth_data.nonzero()]}')
+    # ##########################################################################################
 
     # ~~~~~~~~~~~~~~~~~~~~
     # calculate priority for each potential streamline (omaga_s)
