@@ -9,6 +9,7 @@ RESOURCE_LIST = [
             VFV_NG_GRID_VISUALIZER,
             VFV_NG_MOD_UNIFORM,
             VFV_NG_MOD_NOISE,
+            VFV_NG_ENTROPY_VOLUME,
         ]),
     ]),
 ]

@@ -50,14 +50,7 @@ def set_vector_field_attributes(
 ) -> None:
     # point coordinate grid
     # this horrible expression below just creates a 3D grid... why's there no simple function?
-    coords = np.array(
-        np.meshgrid(
-            np.linspace(0, world_size[0], size[0], dtype=np.float32),
-            np.linspace(0, world_size[1], size[1], dtype=np.float32),
-            np.linspace(0, world_size[2], size[2], dtype=np.float32),
-            indexing='ij'
-        )
-    ).T.reshape((-1, 3))
+    coords = calc_coordinate_grid_arr(world_size, size)
     linear_coords = coords.reshape((-1))
     pc.points.foreach_set('co', linear_coords)
     # apply a smaller radius just so density is visible at a normal scale

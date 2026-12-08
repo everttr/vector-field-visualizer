@@ -1,6 +1,7 @@
 import bpy.types
 import addon_utils
 import warnings
+import numpy as np
 from .. import bl_info
 from .vector_field.lib import *
 
@@ -13,6 +14,8 @@ VFV_ADDON_NAME = bl_info.get('name')
 
 # point cloud vector value attribute name
 VFV_ATTR_VEC = 'value'
+# attribute name for entropy field
+VFV_ATTR_ENTROPY = 'entropy'
 
 # default basic visualization values set relative to the object's size
 VFV_POINT_RADIUS_PER_UNIT = 0.055
@@ -23,6 +26,7 @@ VFV_ARROW_WIDTH_PER_UNIT = 0.75
 VFV_NG_GRID_VISUALIZER = 'Vector Grid on Points'
 VFV_NG_MOD_UNIFORM = 'Vector Field Uniform'
 VFV_NG_MOD_NOISE = 'Vector Field Noise'
+VFV_NG_ENTROPY_VOLUME = 'Volume from Entropy Field'
 
 # node group input references
 # for grid visualizer
@@ -51,6 +55,21 @@ def get_this_addon():
     if len(mods) > 1:
         warnings.warn(f'When searching for addon "{VFV_ADDON_NAME}" found more than one ({len(m)}), choosing the first')
     return mods[0]
+
+def calc_coordinate_grid_arr(
+    max_coords: tuple[float],
+    dimensions: tuple[int],
+):
+    '''Returns an array of vectors of ordered points within a given 3D grid'''
+    # this horrible expression below just creates a 3D grid... why's there no simple function?
+    return np.array(
+        np.meshgrid(
+            np.linspace(0, max_coords[0], dimensions[0], dtype=np.float32),
+            np.linspace(0, max_coords[1], dimensions[1], dtype=np.float32),
+            np.linspace(0, max_coords[2], dimensions[2], dtype=np.float32),
+            indexing='ij'
+        )
+    ).T.reshape((-1, 3))
 
 def get_pc_vector_field(pc: bpy.types.PointCloud) -> VectorFieldHandler:
     '''Parses a point cloud as a vector field'''

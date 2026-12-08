@@ -174,11 +174,6 @@ void main()
     histogramYZ[hist_yz_index(center + s * vec3(0.0,     -1.0, TWOSQ3O2))] += radius2entr;
     histogramYZ[hist_yz_index(center + s * vec3(0.0,     -1.0,-TWOSQ3O2))] += radius2entr;
 
-    vec3 camera_coords = ((local_to_camera_mat * vec4(center * world_dims, 1.0)).xyz + norm_offset) * norm_scale;
-    ivec2 image_coord = imageSize(MEP_val);
-    image_coord = ivec2(int(floor(camera_coords.x * image_coord.x)), int(floor(camera_coords.y * image_coord.y)));
-
-    // image_coord = ivec2(int(global_id.x), int(global_id.y));
 
     // Write normalized to output buffer
     float entropy_val = 0;
@@ -194,6 +189,9 @@ void main()
 
     // Conditionally write calculated value in the maximum entropy field buffer
     // (the projection matrix is ensured to map all VF coords to a normalized range for at least X & Y)
+    vec3 camera_coords = ((local_to_camera_mat * vec4(center * world_dims, 1.0)).xyz + norm_offset) * norm_scale;
+    ivec2 image_coord = imageSize(MEP_val);
+    image_coord = ivec2(int(floor(camera_coords.x * image_coord.x)), int(floor(camera_coords.y * image_coord.y)));
     if (imageLoad(MEP_val, image_coord).x < entropy_val)
     {
         // This is a race condition unfortunately. Originally I was using atomic operators here (which only

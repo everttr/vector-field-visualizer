@@ -7,16 +7,17 @@ from ..vector_field.lib import *
 
 __all__ = [
     'create_curve_from_streamlines',
+    'create_volume_from_field',
 ]
 
 def create_curve_from_streamlines(
     name: str,
     streamlines: Iterator[npt.ArrayLike],
-    interpolation: bool=True
+    interpolation: bool=True,
 ) -> bpy.types.Curve:
     '''Creates a Blender Curve data-block from given streamlines'''
 
-    # create curve data
+    # create curve data-block
     curve = bpy.data.curves.new(f'{name} Streamlines', 'CURVE')
     curve.dimensions = '3D'
     # don't do interpolation before we set the points (unsure if it actually works like this)
@@ -54,3 +55,49 @@ def create_curve_from_streamlines(
             spline.bezier_points[0].handle_left_type = 'AUTO'
 
     return curve
+
+def create_volume_from_field(
+    context: bpy.types.Context,
+    vf: VectorFieldHandler,
+    field: npt.ArrayLike,
+    bounds_max: npt.ArrayLike,
+) -> bpy.types.Object:
+    '''Creates a Blender Volume(-like) object from given streamlines'''
+    # blender doesn't expose volume data to in its Python API, you can only
+    #   import via an OpenVDB file or generate it through geometry nodes.
+    #   so we're gonna do the latter!
+
+    # gather inputs
+    entropy_size = field.shape
+    totalsize = np.prod(entropy_size)
+
+    # create pointcloud data-block
+    pc = bpy.data.pointclouds.new('Entropy Data')
+    pc.attributes.new(VFV_ATTR_ENTROPY, type='FLOAT', domain='POINT')
+    pc.resize(totalsize)
+
+    # set pointcloud data
+    # grid-aligned coordinates
+    coords = calc_coordinate_grid_arr(max_coords=bounds_max, dimensions=entropy_size)
+    linear_coords = coords.reshape((-1))
+    pc.points.foreach_set('co', linear_coords)
+    # geo nodes relies on radius being min space between points
+    point_spacing = np.divide(bounds_max, field.shape)
+    radius = np.min(point_spacing[np.nonzero(point_spacing)])
+    radii = np.full_like(linear_coords, radius, dtype=np.float32)
+    pc.points.foreach_set('radius', radii)
+    # the entropy field itself
+    linear_field = field.reshape((-1))
+    pc.attributes[VFV_ATTR_ENTROPY].data.foreach_set('value', linear_field)
+
+    # create, parent object linked to pointcloud
+    obj = bpy.data.objects.new('Entropy Field', pc)
+    for collection in vf.obj.users_collection:
+        collection.objects.link(obj)
+    obj.parent = vf.obj # this copies the transform!
+
+    # add volume-generating modifier to object
+    m = obj.modifiers.new('Visualize Entropy Field', 'NODES')
+    m.node_group = VFV_NODE_GROUPS[VFV_NG_ENTROPY_VOLUME]
+
+    return obj

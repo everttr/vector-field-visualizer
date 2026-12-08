@@ -83,7 +83,8 @@ def generate_viewpoint(
     iter_limit: int=200,
     entropy_framebuffer_res: int=256,
     candidates_chosen: float=0.1,
-    name: str='Vector Field'
+    debug_output: bool=False,
+    name: str='Vector Field',
 ) -> bpy.types.Curve:
     '''Generates streamlines as to maximize visibility of features to the provided viewing point'''
     # preliminary input checking
@@ -151,19 +152,6 @@ def generate_viewpoint(
         ceil(efield_size[2] / local_group_size[2])
     )
 
-    # ##########################################################################################
-    # # debug! don't need to read data from GPU in production!
-    # # notes: I think the normalization of the projection matrix is going wrong,
-    # #   the coordinates the shader is computing are NOT normalized whatsoever...
-    # ##########################################################################################
-    # entropy_data = read_from_gpu(entropy_texture, dtype=np.float32, shape=efield_size)
-    # print(f'entropy_data:\n{entropy_data}')
-    # MEP_val_data = read_from_gpu(MEP_val_texture, dtype=np.float32, shape=MEP_size)
-    # print(f'MEP_val_data (nonzero):\n{MEP_val_data[MEP_val_data.nonzero()]}')
-    # MEP_depth_data = read_from_gpu(MEP_depth_texture, dtype=np.float32, shape=MEP_size)
-    # print(f'MEP_depth_data (nonzero):\n{MEP_depth_data[MEP_depth_data.nonzero()]}')
-    # ##########################################################################################
-
     # ~~~~~~~~~~~~~~~~~~~~
     # calculate priority for each potential streamline (omaga_s)
     # ~~~~~~~~~~~~~~~~~~~~
@@ -179,7 +167,7 @@ def generate_viewpoint(
         sl_points[i, :len(s), :3] = s
         sl_ends[i] = len(s)
 
-    # create buffers (most stuff is already on the GPU though)
+    # create buffers (luckily all the entropy/framebuffer data stays on the GPU!)
     sl_points_ssbo = ndarray_to_ssbo(sl_points, type='FLOAT')
     sl_ends_ssbo = ndarray_to_ssbo(sl_ends, type='INT')
     priority_ssbo = size_to_ssbo(len(candidate_streamlines), type='INT')
@@ -221,6 +209,22 @@ def generate_viewpoint(
     # convert to curve data
     # ~~~~~~~~~~~~~~~~~~~~
     curve = create_curve_from_streamlines(f'{name} Viewpoint', streamlines)
+
+    # ~~~~~~~~~~~~~~~~~~~~
+    # optionally create volume, temporary image data-blocks for the
+    #   entropy data; for debugging and also just to look cool!
+    # ~~~~~~~~~~~~~~~~~~~~
+    if debug_output:
+        # create volume data from 3D entropy field
+        entropy_data = read_from_gpu(entropy_texture, dtype=np.float32, shape=efield_size)
+        create_volume_from_field(context, vf, field=entropy_data, bounds_max=bounds_max)
+
+        # # create images from MEP framebuffer values
+        # MEP_val_data = read_from_gpu(MEP_val_texture, dtype=np.float32, shape=MEP_size)
+        # MEP_depth_data = read_from_gpu(MEP_depth_texture, dtype=np.float32, shape=MEP_size)
+        # ################################################################################
+        # # todo: implement me!
+        # ################################################################################
 
     return curve
 
