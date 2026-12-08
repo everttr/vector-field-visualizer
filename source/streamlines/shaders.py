@@ -9,7 +9,7 @@ __all__ = [
     'ndarray_to_ssbo',
     'size_to_texture',
     'size_to_ssbo',
-    'read_ssbo',
+    'read_from_gpu',
     'ComputeShaderWrapper',
     'get_shader_grid',
     'get_shader_random',
@@ -47,9 +47,9 @@ def ndarray_to_ssbo(arr: np.ndarray, type: str) -> GPUStorageBuf:
 
 def size_to_texture(size: tuple[int], type: str, vec_size: int=1) -> GPUTexture:
     if vec_size > 1:
-        texture_dims = arr.shape[:-1]
+        texture_dims = size[:-1]
     else:
-        texture_dims = arr.shape
+        texture_dims = size
     pixel_format = _PIXEL_FORMAT_DICT[type][vec_size]
 
     buffer = Buffer(type, size)
@@ -62,8 +62,8 @@ def size_to_ssbo(size: int, type: str) -> GPUStorageBuf:
     buffer = Buffer(type, size)
     return GPUStorageBuf(buffer)
 
-def read_ssbo(ssbo, dtype: np.dtype, shape: tuple[int]=None) -> np.ndarray:
-    buffer_out = ssbo.read()
+def read_from_gpu(gpu_obj: GPUStorageBuf | GPUTexture, dtype: np.dtype, shape: tuple[int]=None) -> np.ndarray:
+    buffer_out = gpu_obj.read()
     np_buffer = np.array(buffer_out).view(dtype=dtype)
     if shape is not None:
         np_buffer = np_buffer.reshape(shape)
@@ -157,14 +157,14 @@ def get_shader_entropy_field() -> ComputeShaderWrapper:
     if ENTROPY_FIELD_SHADER is None:
         shader_info = GPUShaderCreateInfo()
         shader_info.sampler(0, 'FLOAT_3D', 'vf_data')
-        shader_info.image(0, 'R32I', 'INT_3D', 'entropy', qualifiers={'READ', 'WRITE'}) # ditto v (but this one's atomic for a dumb reason)
-        shader_info.image(1, 'R32I', 'INT_2D', 'MEP_val', qualifiers={'READ', 'WRITE'}) # atomic operations count as both reads & writes
-        shader_info.image(2, 'R32I', 'INT_2D', 'MEP_depth', qualifiers={'READ', 'WRITE'}) # ditto ^
+        shader_info.image(0, 'R32F', 'FLOAT_3D', 'entropy', qualifiers={'WRITE'})
+        shader_info.image(1, 'R32F', 'FLOAT_2D', 'MEP_val', qualifiers={'READ', 'WRITE'}) # the race condition read/wrighte here, officer
+        shader_info.image(2, 'R32F', 'FLOAT_2D', 'MEP_depth', qualifiers={'WRITE'})
         shader_info.push_constant('VEC3', 'world_dims')
         shader_info.push_constant('MAT4', 'local_to_camera_mat')
+        shader_info.push_constant('VEC3', 'norm_offset')
+        shader_info.push_constant('VEC3', 'norm_scale')
         shader_info.define('HISTOGRAM_LEN', '8') # might be good to fiddle with this number
-        shader_info.define('DEPTH_INT_SCALE', '10000')
-        shader_info.define('ENTROPY_INT_SCALE', '100000')
         shader_info.local_group_size(ENTROPY_FIELD_LOCAL_GROUP_SIZE[0], ENTROPY_FIELD_LOCAL_GROUP_SIZE[1], ENTROPY_FIELD_LOCAL_GROUP_SIZE[2])
         with (SHADER_SRC_PATH / SHADER_FILE_ENTROPY_FIELD).open('rt') as f:
             shader_info.compute_source(f.read())
@@ -181,16 +181,17 @@ def get_shader_priority() -> ComputeShaderWrapper:
 
     if PRIORITY_SHADER is None:
         shader_info = GPUShaderCreateInfo()
-        shader_info.sampler(0, 'FLOAT_3D', 'entropy', qualifiers={'READ'})
-        shader_info.sampler(1, 'FLOAT_2D', 'MEP_val', qualifiers={'READ'})
-        shader_info.sampler(2, 'FLOAT_2D', 'MEP_depth', qualifiers={'READ'})
+        shader_info.sampler(0, 'FLOAT_3D', 'entropy')
+        shader_info.sampler(1, 'FLOAT_2D', 'MEP_val')
+        shader_info.sampler(2, 'FLOAT_2D', 'MEP_depth')
         shader_info.storage_buf(0, 'vec3', 'sl_points[]', qualifiers={'READ'})
         shader_info.storage_buf(1, 'int', 'sl_ends[]', qualifiers={'READ'})
         shader_info.storage_buf(2, 'float', 'priority[]', qualifiers={'WRITE'})
-        shader_info.push_constant('VEC3', 'world_dims')
         shader_info.push_constant('UINT', 'max_points')
         shader_info.push_constant('UINT', 'num_streamlines')
         shader_info.push_constant('MAT4', 'local_to_camera_mat')
+        shader_info.push_constant('VEC3', 'norm_offset')
+        shader_info.push_constant('VEC3', 'norm_scale')
         shader_info.local_group_size(PRIORITY_LOCAL_GROUP_SIZE[0], PRIORITY_LOCAL_GROUP_SIZE[1], PRIORITY_LOCAL_GROUP_SIZE[2])
         with (SHADER_SRC_PATH / SHADER_FILE_PRIORITY).open('rt') as f:
             shader_info.compute_source(f.read())

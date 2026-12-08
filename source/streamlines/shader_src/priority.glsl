@@ -8,30 +8,29 @@ void main()
 
     // Loop through all points
     uint streamline_start = global_id * max_points;
-    float priority_total = 0.0;
-    float priority_frag;
+    float omega = 0.0;
     vec3 p;
+    vec3 c;
+    float local_ent;
+    float max_ent;
+    float max_depth;
     for (uint i = int(sl_ends[global_id])-1; i >= 0; --i)
     {
-        // Grab point
-        p = sl_points[streamline_start + i]
+        // Grab point in local & camera coords
+        p = sl_points[streamline_start + i];
+        c = ((local_to_camera_mat * vec4(p, 1.0)).xyz + norm_offset) * norm_scale;
 
-        // Calculate entropy
-        priority_frag = ...
-        ////////////////////////////////////////////////
-        // todo: implement me
-        //
-        // input:
-        // - vec3 p (streamline point)
-        // - vec3 world_dims
-        // - sampler3D entropy
-        // - sampler2D MEP_val
-        // - sampler2D MEP_depth
-        // - mat4 proj_mat
-        // output:
-        // - float[] priority (for this streamline)
-        ////////////////////////////////////////////////
-        priority_total += priority_frag;
+        // Sample entropy, MEP framebuffer
+        local_ent = texture(entropy, p).x;
+        max_ent = texture(MEP_val, c.xy).x;
+        max_depth = texture(MEP_depth, c.xy).x;
+
+        // Front priority
+        if (c.z < max_depth)
+            omega -= max_ent * (1 - exp(-abs(max_ent - local_ent) * abs(c.z - max_depth)));
+        // Back priority
+        else
+            omega += local_ent * exp(-abs(max_ent - local_ent) * abs(c.z - max_depth));
     }
-    priority[global_id] = priority_total;
+    priority[global_id] = omega;
 }

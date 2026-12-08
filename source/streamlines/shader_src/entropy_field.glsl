@@ -43,7 +43,7 @@ void add_to_histogram_yz(float histogram[HISTOGRAM_LEN], vec3 p, float entr)
 void main()
 {
     uvec3 global_id = gl_GlobalInvocationID;
-    uvec3 entropy_dims = uvec3(imageSize(entropy)) - uvec3(1, 1, 1);
+    uvec3 entropy_dims = uvec3(imageSize(entropy));
     // Don't compute outside of bounds
     if (global_id.x >= entropy_dims.x || global_id.y >= entropy_dims.y || global_id.z >= entropy_dims.z)
         return;
@@ -177,26 +177,25 @@ void main()
     add_to_histogram_xy(histogramXY, center + s * vec3(0.0,     -1.0,-TWOSQ3O2), radius2entr);
 
     // Write normalized to output buffer
-    float f_entropy = 0;
+    float entropy_val = 0;
     for (i = 0; i < HISTOGRAM_LEN; ++i)
-        f_entropy += histogramXY[i];
-        f_entropy += histogramXZ[i];
-        f_entropy += histogramYZ[i];
-    f_entropy = -f_entropy / log2(1 + 16 + 16) / 3.0;
-    // GLSL only specifies atomic operations on ints, so we must convert them :/
-    int i_entropy = int(trunc(f_entropy * ENTROPY_INT_SCALE));
-    // This set has to be atomic because all imageStore overloads only work on vec4's
-    imageAtomicExchange(entropy, ivec3(global_id), i_entropy);
+        entropy_val += histogramXY[i];
+        entropy_val += histogramXZ[i];
+        entropy_val += histogramYZ[i];
+    entropy_val = -entropy_val / log2(1 + 16 + 16) / 3.0;
+    imageStore(entropy, ivec3(global_id), vec4(entropy_val, 0, 0, 0));
 
     // Conditionally write calculated value in the maximum entropy field buffer
     // (the projection matrix is ensured to map all VF coords to a normalized range for at least X & Y)
-    vec3 camera_coords = (local_to_camera_mat * vec4(center, 1.0)).xyz;
+    vec3 camera_coords = ((local_to_camera_mat * vec4(center * world_dims, 1.0)).xyz + norm_offset) * norm_scale;
     ivec2 MEP_size = imageSize(MEP_val);
     ivec2 image_coord = ivec2(int(round(camera_coords.x * MEP_size.x)), int(round(camera_coords.y * MEP_size.y)));
-    int i_depth = int(trunc(camera_coords.z * DEPTH_INT_SCALE));
-    if (imageAtomicMax(MEP_val, image_coord, i_entropy) < i_entropy)
-        // This is still a race condition... but as far as I can tell there's no way
-        //  to do an atomic operation on two textures at once, and doing this (imperfect)
-        //  operation here is far preferable to a separate per-pixel raytraced MEP pass
-        imageAtomicExchange(MEP_depth, image_coord, i_depth);
+    if (imageLoad(MEP_val, image_coord).x < entropy_val)
+    {
+        // This is a race condition unfortunately. Originally I was using atomic operators here (which only
+        //  work on ints by the way), but it turns out Blender just doesn't support integer buffers in the
+        //  current version, so I'm left between a rock (Khronos Group) and a hard place (Blender Foundation)
+        imageStore(MEP_val, image_coord, vec4(entropy_val, 0, 0, 0));
+        imageStore(MEP_depth, image_coord, vec4(camera_coords.z, 0, 0, 0));
+    }
 }

@@ -62,8 +62,8 @@ def _generate(
 
     # interpret results
     # (vec3s are actually vec4s with a useless last element)
-    sl_points = read_ssbo(sl_points_ssbo, dtype=np.float32, shape=(-1, 2, step_count, 4))[..., :3]
-    sl_ends = read_ssbo(sl_ends_ssbo, dtype=np.int32, shape=(-1, 2))
+    sl_points = read_from_gpu(sl_points_ssbo, dtype=np.float32, shape=(-1, 2, step_count, 4))[..., :3]
+    sl_ends = read_from_gpu(sl_ends_ssbo, dtype=np.int32, shape=(-1, 2))
     streamlines = [None] * len(sl_points)
     for i in range(len(streamlines)):
         streamlines[i] = np.concatenate(

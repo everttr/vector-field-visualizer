@@ -24,12 +24,13 @@ __all__ = [
 # ~~~~~~~~~~~~~~~~~~~~
 
 def normalize_proj_matrix(
-    matrix: Matrix,
+    proj_mat: Matrix,
     bounds_min: npt.ArrayLike,
     bounds_max: npt.ArrayLike,
     normalize_z: bool=False, # depth normalization not necessary
-) -> Matrix:
-    '''Normalizes a projection matrix so its outputs are [0,1] for all points within bounds'''
+) -> tuple[Vector, Vector]:
+    '''Returns normalization constants such that ((proj_matrix @ point).xyz + offset) * scale
+        is [0,1] for all points within bounds'''
     # calculate where bounds lie in image space
     corners_local = [
         Vector(bounds_min),                                    # min, min, min
@@ -41,9 +42,9 @@ def normalize_proj_matrix(
         Vector((bounds_max[0], bounds_max[1], bounds_min[2])), # max, max, min
         Vector(bounds_max),                                    # max, max, max
     ]
-    corners_img = np.array([np.array(matrix @ corner) for corner in corners_local])
-    for i, c in enumerate(corners_img):
-        print(f'- [corner_img i]: {c}')
+    # mathutils automatically adds, then removes the bias row in the vectors. thanks!
+    corners_img = np.array([np.array(proj_mat @ corner) for corner in corners_local])
+    for c in corners_img:
         if c[2] <= 0: # depth <= 0 means point behind camera
             raise Exception('Vector field not wholly visible in provided camera')
 
@@ -59,22 +60,14 @@ def normalize_proj_matrix(
         max_z = np.max(corners_img[:, 2])
         len_z = max_z - min_z
 
-    # alter matrix accordingly
-    matrix[0][0] /= len_x
-    matrix[0][1] /= len_x
-    matrix[0][2] /= len_x
-    matrix[0][3] -= min_x
-    matrix[1][0] /= len_y
-    matrix[1][1] /= len_y
-    matrix[1][2] /= len_y
-    matrix[1][3] -= min_y
+    # construct matrix accordingly
+    norm_offset = Vector((-min_x, -min_y, 0))
+    norm_scale = Vector((1 / len_x, 1 / len_y, 1))
     if normalize_z:
-        matrix[2][0] /= len_z
-        matrix[2][1] /= len_z
-        matrix[2][2] /= len_z
-        matrix[2][3] -= min_z
+        norm_offset[2] = -min_z
+        norm_scale[2] = 1 / len_z
 
-    return matrix
+    return norm_offset, norm_scale
 
 # ~~~~~~~~~~~~~~~~~~~~
 #    Big Function(s)
@@ -99,15 +92,15 @@ def generate_viewpoint(
     if camera.type != 'CAMERA':
         raise Exception('Provided camera object is not a camera');
     # calculate projection matrix from the vector field's local coords to the camera's image coords
-    proj_mat = camera.calc_matrix_camera(context.view_layer.depsgraph)
-    print(f'base-camera matrix:\n{proj_mat}')
-    proj_mat = camera.convert_space(matrix=proj_mat, from_space='LOCAL', to_space='WORLD')
-    print(f'world-to-camera matrix:\n{proj_mat}')
-    proj_mat = vf.obj.convert_space(matrix=proj_mat, from_space='WORLD', to_space='LOCAL')
-    print(f'local-to-camera matrix:\n{proj_mat}')
+    cam_mat = camera.calc_matrix_camera(context.view_layer.depsgraph)
+    cam_world_to_local_mat = camera.matrix_world.copy()
+    cam_world_to_local_mat.invert()
+    vf_local_to_world_mat = vf.obj.matrix_world.copy()
+    # applied left to right (and don't forget it!)
+    proj_mat = cam_mat @ cam_world_to_local_mat @ vf_local_to_world_mat
     # normalize matrix so projected VF points always lie in [0, 1] for XY plane
     bounds_min, bounds_max = vf.get_bounds()
-    proj_mat = normalize_proj_matrix(proj_mat, bounds_min, bounds_max)
+    norm_offset, norm_scale = normalize_proj_matrix(proj_mat, bounds_min, bounds_max)
 
     # ~~~~~~~~~~~~~~~~~~~~
     # generate many potential streamlines
@@ -135,9 +128,9 @@ def generate_viewpoint(
     MEP_size = (entropy_framebuffer_res, entropy_framebuffer_res)
 
     # create buffers
-    entropy_texture = size_to_texture(efield_size, type='INT')
-    MEP_val_texture = size_to_texture(MEP_size, type='INT')
-    MEP_depth_texture = size_to_texture(MEP_size, type='INT')
+    entropy_texture = size_to_texture([int(s) for s in efield_size], type='FLOAT')
+    MEP_val_texture = size_to_texture(MEP_size, type='FLOAT')
+    MEP_depth_texture = size_to_texture(MEP_size, type='FLOAT')
 
     # dispatch it!
     shader = shader_wrapper.shader
@@ -149,12 +142,27 @@ def generate_viewpoint(
     shader.image('MEP_depth', MEP_depth_texture)
     shader.uniform_float('world_dims', world_dims)
     shader.uniform_float('local_to_camera_mat', proj_mat)
+    shader.uniform_float('norm_offset', norm_offset)
+    shader.uniform_float('norm_scale', norm_scale)
     gpu.compute.dispatch(
         shader,
         ceil(efield_size[0] / local_group_size[0]),
         ceil(efield_size[1] / local_group_size[1]),
         ceil(efield_size[2] / local_group_size[2])
     )
+
+    ##########################################################################################
+    # debug! don't need to read data from GPU in production!
+    # notes: I think the normalization of the projection matrix is going wrong,
+    #   the coordinates the shader is computing are NOT normalized whatsoever...
+    ##########################################################################################
+    entropy_data = read_from_gpu(entropy_texture, dtype=np.float32, shape=efield_size)
+    print(f'entropy_data:\n{entropy_data}')
+    MEP_val_data = read_from_gpu(MEP_val_texture, dtype=np.float32, shape=MEP_size)
+    print(f'MEP_val_data:\n{MEP_val_data}')
+    MEP_depth_data = read_from_gpu(MEP_depth_texture, dtype=np.float32, shape=MEP_size)
+    print(f'MEP_depth_data:\n{MEP_depth_data}')
+    ##########################################################################################
 
     # ~~~~~~~~~~~~~~~~~~~~
     # calculate priority for each potential streamline (omaga_s)
@@ -186,15 +194,16 @@ def generate_viewpoint(
     shader.storage_block('sl_points', sl_points_ssbo)
     shader.storage_block('sl_ends', sl_ends_ssbo)
     shader.storage_block('priority', priority_ssbo)
-    shader.uniform_float('world_dims', world_dims)
     shader.uniform_int('max_points', max_streamline_len)
     shader.uniform_int('num_streamlines', len(candidate_streamlines))
     shader.uniform_float('local_to_camera_mat', proj_mat)
+    shader.uniform_float('norm_offset', norm_offset)
+    shader.uniform_float('norm_scale', norm_scale)
     gpu.compute.dispatch(
         shader, ceil(len(candidate_streamlines) / local_group_size[0]), 1, 1)
 
     # interpret results
-    priorities = read_ssbo(priority_ssbo, dtype=np.int32)
+    priorities = read_from_gpu(priority_ssbo, dtype=np.int32)
 
     # ~~~~~~~~~~~~~~~~~~~~
     # select only the highest priority streamlines
@@ -203,10 +212,10 @@ def generate_viewpoint(
     #   have the time to implement that currently)
     # todo: this selection algorithm, as described above
     # ~~~~~~~~~~~~~~~~~~~~
-    order = np.argsort(priorities, axis=0, descending=True)
-    selected = order[:min(len(candidate_streamlines)-1,
-        max(0, ceil(len(candidate_streamlines) * candidates_chosen)))]
-    streamlines = candidate_streamlines[selected]
+    order = np.argsort(priorities, axis=0) # can only sort ascending in this numpy ver
+    selected = order[-min(len(candidate_streamlines)-1,
+        max(0, ceil(len(candidate_streamlines) * candidates_chosen))):]
+    streamlines = [candidate_streamlines[i] for i in selected]
 
     # ~~~~~~~~~~~~~~~~~~~~
     # convert to curve data
