@@ -33,12 +33,13 @@ VFV_NG_ENTROPY_VOLUME = 'Volume from Entropy Field'
 VFV_NG_SOCKET_ARROW_SCALE = 'Socket_3'
 VFV_NG_SOCKET_ARROW_WIDTH = 'Socket_5'
 
-
 # ~~~~~~~~~~~~~~~~~~~~
 #      Variables
 # ~~~~~~~~~~~~~~~~~~~~
 
 VFV_NODE_GROUPS = {}
+
+VFV_IMAGES = {}
 
 # ~~~~~~~~~~~~~~~~~~~~
 #      Functions
@@ -88,8 +89,32 @@ def get_obj_vector_field(
     if not isinstance(pc, bpy.types.PointCloud):
         return None
     # (this is very low-cost)
-    try:
-        return vfhandler_from_pc_existing(obj, pc, context)
-    except Exception as e:
-        print(f'caught exception from vfhandler_from_pc_existing:\n- {e}')
-        return None
+    return vfhandler_from_pc_existing(obj, pc, context)
+
+def get_or_make_image(
+    name: str,
+    width: int,
+    height: int,
+    alpha: bool=False,
+    float_buffer: bool=True,
+    is_data: bool=True
+) -> bpy.types.Image:
+    '''Makes a new image as specified or fetches one already created by this function'''
+    # fetch existing if valid
+    if name in VFV_IMAGES:
+        im = VFV_IMAGES[name]
+        if im.size[0] == width and im.size[1] == height and im.is_float == float_buffer:
+            return im
+        # make a new one if properties are now outdated
+        bpy.data.images.remove(im)
+
+    # make a new one!
+    im = bpy.data.images.new(
+        name=name,
+        width=width,
+        height=height,
+        alpha=alpha,
+        float_buffer=float_buffer,
+        is_data=is_data)
+    VFV_IMAGES[name] = im
+    return im

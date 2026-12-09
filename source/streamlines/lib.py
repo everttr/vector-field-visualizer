@@ -8,6 +8,7 @@ from ..vector_field.lib import *
 __all__ = [
     'create_curve_from_streamlines',
     'create_volume_from_field',
+    'create_image_from_framebuffer',
 ]
 
 def create_curve_from_streamlines(
@@ -101,3 +102,45 @@ def create_volume_from_field(
     m.node_group = VFV_NODE_GROUPS[VFV_NG_ENTROPY_VOLUME]
 
     return obj
+
+def create_image_from_framebuffer(
+    framebuffer: npt.ArrayLike,
+    name: str,
+) -> bpy.types.Image:
+    # get/make image
+    im = get_or_make_image(
+        name=name,
+        width=framebuffer.shape[0],
+        height=framebuffer.shape[1],
+        alpha=False,
+        float_buffer=True,
+        is_data=True,
+    )
+    # reshape data to fit RGB format
+    # (why did I overcomplicate this? I only call it with 2D float arrays...)
+    if len(framebuffer.shape) == 2:
+        framebuffer = np.expand_dims(framebuffer, axis=2)
+    if len(framebuffer.shape) == 3:
+        if framebuffer.shape[-1] == 1:
+            rgba_data = np.concat((framebuffer, framebuffer, framebuffer, np.ones(framebuffer.shape, dtype=framebuffer.dtype)), axis=-1)
+        elif framebuffer.shape[-1] == 2:
+            rgba_data = np.concat(
+                (
+                    framebuffer,
+                    np.zeros((framebuffer.shape[0], framebuffer.shape[1], 1), dtype=framebuffer.dtype),
+                    np.ones((framebuffer.shape[0], framebuffer.shape[1], 1), dtype=framebuffer.dtype),
+                ), axis=-1)
+        elif framebuffer.shape[-1] == 3:
+            rgba_data = np.concat(
+                (
+                    framebuffer,
+                    np.ones((framebuffer.shape[0], framebuffer.shape[1], 1), dtype=framebuffer.dtype),
+                ), axis=-1)
+        else:
+            raise Exception(f'Provided framebuffer has unworkable number of channels: {framebuffer.shape[-1]}')
+    else:
+        raise Exception(f'Provided framebuffer has unworkable number of dimensions: {len(framebuffer.shape)}')
+    rgba_data = rgba_data.reshape((-1))
+    im.pixels.foreach_set(rgba_data)
+    return im
+

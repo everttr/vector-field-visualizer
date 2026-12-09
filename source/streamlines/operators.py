@@ -117,15 +117,20 @@ class CreateStreamlinesViewpoint(bpy.types.Operator):
         )
     entropy_framebuffer_res: bpy.props.IntProperty(
         name='Entropy Resolution',
-        description='Resolution of the calculated entropy framebuffer used internally',
-        default=256,
-        min=32,
+        description='Resolution of the internal entropy framebuffer, high values may cause artifacts',
+        default=32,
+        min=4,
         max=1024,
         subtype='PIXEL',
         )
-    debug_output: bpy.props.BoolProperty(
-        name='Enable Debug Output',
-        description='Also outputs internal entropy field as volume and framebuffers as temporary image textures',
+    output_entropy_field: bpy.props.BoolProperty(
+        name='Also Output Entropy Volume',
+        description='Additionally creates a volume for the internally calculated entropy field',
+        default=False,
+        )
+    output_entropy_framebuffers: bpy.props.BoolProperty(
+        name='Also Output Entropy Framebuffers',
+        description='Additionally outputs image data-blocks for internally calculated MEP framebuffers',
         default=False,
         )
 
@@ -168,7 +173,8 @@ class CreateStreamlinesViewpoint(bpy.types.Operator):
             iter_limit=self.max_steps,
             entropy_framebuffer_res=self.entropy_framebuffer_res,
             candidates_chosen=self.candidates_chosen,
-            debug_output=self.debug_output,
+            output_entropy_field=self.output_entropy_field,
+            output_entropy_framebuffers=self.output_entropy_framebuffers,
             name=obj.name)
         create_streamline_object(context, 'Viewpoint', StreamlineGenPair(obj, s_curve))
 
@@ -195,7 +201,10 @@ class CreateStreamlinesViewpoint(bpy.types.Operator):
         layout.prop(self, 'camera_obj_name')
         layout.prop(self, 'candidates_chosen')
         layout.prop(self, 'entropy_framebuffer_res')
-        layout.prop(self, 'debug_output')
+        layout.separator()
+        layout.label(text='Extras')
+        layout.prop(self, 'output_entropy_field')
+        layout.prop(self, 'output_entropy_framebuffers')
 
 class CreateStreamlinesGridGPU(bpy.types.Operator):
     '''Create a static, grid seeded streamline visualization of active vector field (CPU)'''

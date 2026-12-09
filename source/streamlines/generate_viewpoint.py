@@ -51,23 +51,34 @@ def normalize_proj_matrix(
     # calculate extrema
     min_x = np.min(corners_img[:, 0])
     max_x = np.max(corners_img[:, 0])
-    len_x = max_x - min_x
+    range_x = max_x - min_x
     min_y = np.min(corners_img[:, 1])
     max_y = np.max(corners_img[:, 1])
-    len_y = max_y - min_y
+    range_y = max_y - min_y
     if normalize_z:
         min_z = np.min(corners_img[:, 2])
         max_z = np.max(corners_img[:, 2])
-        len_z = max_z - min_z
+        range_z = max_z - min_z
 
     # construct matrix accordingly
     norm_offset = Vector((-min_x, -min_y, 0))
-    norm_scale = Vector((1 / len_x, 1 / len_y, 1))
+    norm_scale = Vector((1 / range_x, 1 / range_y, 1))
     if normalize_z:
         norm_offset[2] = -min_z
-        norm_scale[2] = 1 / len_z
+        norm_scale[2] = 1 / range_z
 
     return norm_offset, norm_scale
+
+def normalize_ndarray(arr: np.ndarray, exclude_nonzero: bool=True) -> np.ndarray:
+    min_val = np.min(arr[np.nonzero(arr)] if exclude_nonzero else arr)
+    max_val = np.max(arr)
+    range = max_val - min_val
+    return np.divide(
+        np.maximum(
+            np.subtract(arr, min_val, dtype=arr.dtype),
+            0, dtype=arr.dtype),
+        range, dtype=arr.dtype
+    )
 
 # ~~~~~~~~~~~~~~~~~~~~
 #    Big Function(s)
@@ -83,7 +94,8 @@ def generate_viewpoint(
     iter_limit: int=200,
     entropy_framebuffer_res: int=256,
     candidates_chosen: float=0.1,
-    debug_output: bool=False,
+    output_entropy_field: bool=False,
+    output_entropy_framebuffers: bool=False,
     name: str='Vector Field',
 ) -> bpy.types.Curve:
     '''Generates streamlines as to maximize visibility of features to the provided viewing point'''
@@ -214,17 +226,20 @@ def generate_viewpoint(
     # optionally create volume, temporary image data-blocks for the
     #   entropy data; for debugging and also just to look cool!
     # ~~~~~~~~~~~~~~~~~~~~
-    if debug_output:
+    if output_entropy_field:
         # create volume data from 3D entropy field
         entropy_data = read_from_gpu(entropy_texture, dtype=np.float32, shape=efield_size)
         create_volume_from_field(context, vf, field=entropy_data, bounds_max=bounds_max)
-
-        # # create images from MEP framebuffer values
-        # MEP_val_data = read_from_gpu(MEP_val_texture, dtype=np.float32, shape=MEP_size)
-        # MEP_depth_data = read_from_gpu(MEP_depth_texture, dtype=np.float32, shape=MEP_size)
-        # ################################################################################
-        # # todo: implement me!
-        # ################################################################################
+    if output_entropy_framebuffers:
+        # create images from MEP framebuffer values
+        MEP_val_data = read_from_gpu(MEP_val_texture, dtype=np.float32, shape=MEP_size)
+        MEP_depth_data = read_from_gpu(MEP_depth_texture, dtype=np.float32, shape=MEP_size)
+        # normalize both values
+        MEP_val_data = normalize_ndarray(MEP_val_data)
+        MEP_depth_data = normalize_ndarray(MEP_depth_data)
+        # write to images
+        create_image_from_framebuffer(MEP_val_data, name=f'{name} MEP Entropy')
+        create_image_from_framebuffer(MEP_depth_data, name=f'{name} MEP Depth')
 
     return curve
 
