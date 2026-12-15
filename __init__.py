@@ -2,8 +2,8 @@ bl_info = {
     'name': 'Vector Field Visualizer',
     'author': 'Reed Evertt',
     'blender': (5, 3, 0), # SSBO support (used heavily in my compute shader code) added in 5.3
-    'version': (0, 0, 1),
-    'description': 'Manipulate & visualize vector field data, inc. streamlines',
+    'version': (1, 0, 0),
+    'description': 'Manipulate & visualize vector fields with streamlines',
     'location': 'tbd!',
     'warning': '',
     'doc_url': '',

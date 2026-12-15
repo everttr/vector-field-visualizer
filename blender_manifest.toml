@@ -1,9 +1,9 @@
 schema_version = "1.0.0"
 
 id = "vectorFieldVisualizer"
-version = "0.0.1"
+version = "1.0.0"
 name = "Vector Field Visualizer"
-tagline = "Manipulate & visualize vector field data, inc. streamlines"
+tagline = "Manipulate & visualize vector fields with streamlines"
 maintainer = "Reed Evertt"
 type = "add-on"
 
@@ -14,12 +14,12 @@ website = "https://github.com/everttr/vector-field-visualizer"
 # https://docs.blender.org/manual/en/latest/advanced/extensions/tags.html
 tags = [
 	"Object",
-	"Mesh",
+	"3D View",
 	"Import-Export",
+	"User Interface",
 	]
 
-# todo: update this once it's finished and can be tested on older versions!
-blender_version_min = "4.2.0"
+blender_version_min = "5.3.0" # Reason: SSBO support added in 5.3
 # # Optional: Blender version that the extension does not support, earlier versions are supported.
 # # This can be omitted and defined later on the extensions platform if an issue is found.
 # blender_version_max = "5.1.0"
@@ -61,15 +61,19 @@ license = [
 # For longer explanations use the documentation or detail page.
 
 [permissions]
-files = "Import vector field data from disk"
+files = "Read/write vector field data to/from disk"
 
-# # Optional: advanced build settings.
-# # https://docs.blender.org/manual/en/latest/advanced/command_line/extension_arguments.html#command-line-args-extension-build
-# [build]
-# # These are the default build excluded patterns.
-# # You only need to edit them if you want different options.
-# paths_exclude_pattern = [
-#   "__pycache__/",
-#   "/.git/",
-#   "/*.zip",
-# ]
+# Optional: advanced build settings.
+# https://docs.blender.org/manual/en/latest/advanced/command_line/extension_arguments.html#command-line-args-extension-build
+[build]
+paths_exclude_pattern = [
+  "__pycache__/",
+  "/.git/",
+  "/*.zip",
+  ".gitignore",
+  "/*.blend1",
+  "vector_field_testing/",
+  "todo.md",
+  "/*.sublime-project",
+  "/*.sublime-workspace",
+]
