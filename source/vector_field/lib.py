@@ -229,7 +229,7 @@ def vfhandler_from_pc_existing(
 ) -> VectorFieldHandler:
     '''Creates a VectorFieldHandler object from an existing point cloud's custom properties'''
     if not vf_prop_is_vf.get_value(pc):
-        raise Error('Point cloud cannot be interpreted as vector field; it isn\'t one')
+        raise Exception('Point cloud cannot be interpreted as vector field; it isn\'t one')
     size = tuple(vf_prop_size.get_value(pc))
     dims = tuple(vf_prop_dimensions.get_value(pc))
     return VectorFieldHandler(obj, size, dims, context)

@@ -15,7 +15,7 @@ __all__ = [
 #        Globals
 # ~~~~~~~~~~~~~~~~~~~~
 
-DEBUG_PRINTING = True
+DEBUG_PRINTING = False
 # threshold to consider a vector field's value as 0 (AKA it's a singularity and we have to stop there)
 SINGULARITY_THRESH = 1e-12
 # threshold to the border to not bother extending a clipped curve
