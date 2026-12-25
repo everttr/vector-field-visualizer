@@ -10,27 +10,31 @@ void main()
     uint streamline_start = global_id * max_points;
     float omega = 0.0;
     vec3 p;
-    vec3 c;
+    vec4 c;
+    vec2 im;
     float local_ent;
     float max_ent;
     float max_depth;
-    for (uint i = int(sl_ends[global_id])-1; i >= 0; --i)
+    for (uint i = uint(sl_ends[global_id]-1); i >= 0; --i)
     {
-        // Grab point in local & camera coords
+        // Grab point in local coords
         p = sl_points[streamline_start + i];
-        c = ((local_to_camera_mat * vec4(p, 1.0)).xyz + norm_offset) * norm_scale;
+        // Convert to normalized screen coords (depth still stored in pre-homogenized c)
+        c = local_to_camera_mat * vec4(p, 1.0);
+        im = c.xy / c.w;
+        im = (im - image_offset) / image_range;
 
         // Sample entropy, MEP framebuffer
-        local_ent = texture(entropy, p).x;
-        max_ent = texture(MEP_val, c.xy).x;
-        max_depth = texture(MEP_depth, c.xy).x;
+        local_ent = texture(entropy, p / world_dims).x;
+        max_ent = texture(MEP_val, im).x;
+        max_depth = texture(MEP_depth, im).x;
 
         // Front priority
         if (c.z < max_depth)
-            omega -= max_ent * (1 - exp(-abs(max_ent - local_ent) * abs(c.z - max_depth)));
+            omega -= max_ent * (1 - exp(-abs(max_ent - local_ent) * abs(max_depth - c.z)));
         // Back priority
         else
-            omega += local_ent * exp(-abs(max_ent - local_ent) * abs(c.z - max_depth));
+            omega += local_ent * exp(-abs(max_ent - local_ent) * abs(max_depth - c.z));
     }
     priority[global_id] = omega;
 }

@@ -10,7 +10,7 @@ from .generate_viewpoint import *
 # ~~~~~~~~~~~~~~~~~~~~
 
 STEP_SIZE_DEFAULT = 0.05
-MAX_STEPS_DEFAULT = 200
+MAX_STEPS_DEFAULT = 50
 
 # ~~~~~~~~~~~~~~~~~~~~
 #       Helpers
@@ -118,9 +118,9 @@ class CreateStreamlinesViewpoint(bpy.types.Operator):
     entropy_framebuffer_res: bpy.props.IntProperty(
         name='Entropy Resolution',
         description='Resolution of the internal entropy framebuffer, high values may cause artifacts',
-        default=32,
+        default=512,
         min=4,
-        max=1024,
+        max=4098,
         subtype='PIXEL',
         )
     output_entropy_field: bpy.props.BoolProperty(

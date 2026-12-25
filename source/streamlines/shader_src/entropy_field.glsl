@@ -49,9 +49,12 @@ void main()
     if (global_id.x >= entropy_dims.x || global_id.y >= entropy_dims.y || global_id.z >= entropy_dims.z)
         return;
 
+    // Scaler for all samples (we're using grid-space for this one)
+    vec3 s = vec3(1.0, 1.0, 1.0) / vec3(entropy_dims);
+
     // Center position of sampling, (0, 1)
     // (importantly, this is the center of each 3D "grid cell", not each point
-    vec3 center = (vec3(global_id) + vec3(0.5, 0.5, 0.5)) / vec3(entropy_dims);
+    vec3 center = s * (vec3(global_id) + vec3(0.5, 0.5, 0.5));
 
     // Sample values around starting point in histogram
     // (honestly unsure how to do an evenly distributed 3D polar histogram, so we're doing it axis-aligned)
@@ -71,7 +74,6 @@ void main()
     float radius0entr = 4.0 / total_weight;
     float radius1entr = 2.0 / total_weight;
     float radius2entr = 1.0 / total_weight;
-    vec3 s = vec3(1.0, 1.0, 1.0) / world_dims;
     histogramXY[hist_xy_index(center)] += radius0entr;
     histogramXY[hist_xy_index(center + s * vec3( 1.0, 0.0, 0.0))] += radius1entr;
     histogramXY[hist_xy_index(center + s * vec3(-1.0, 0.0, 0.0))] += radius1entr;
@@ -186,18 +188,4 @@ void main()
             entropy_val += histogramYZ[i] * log2(histogramYZ[i]);
     entropy_val = -entropy_val / log2(float(HISTOGRAM_LEN)) / 3.0;
     imageStore(entropy, ivec3(global_id), vec4(entropy_val, 0, 0, 0));
-
-    // Conditionally write calculated value in the maximum entropy field buffer
-    // (the projection matrix is ensured to map all VF coords to a normalized range for at least X & Y)
-    vec3 camera_coords = ((local_to_camera_mat * vec4(center * world_dims, 1.0)).xyz + norm_offset) * norm_scale;
-    ivec2 image_coord = imageSize(MEP_val);
-    image_coord = ivec2(int(floor(camera_coords.x * image_coord.x)), int(floor(camera_coords.y * image_coord.y)));
-    if (imageLoad(MEP_val, image_coord).x < entropy_val)
-    {
-        // This is a race condition unfortunately. Originally I was using atomic operators here (which only
-        //  work on ints by the way), but it turns out Blender just doesn't support integer buffers in the
-        //  current version, so I'm left between a rock (Khronos Group) and a hard place (Blender Foundation)
-        imageStore(MEP_val, image_coord, vec4(entropy_val, 0, 0, 0));
-        imageStore(MEP_depth, image_coord, vec4(camera_coords.z, 0, 0, 0));
-    }
 }

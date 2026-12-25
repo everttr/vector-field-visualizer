@@ -103,10 +103,15 @@ def get_or_make_image(
     # fetch existing if valid
     if name in VFV_IMAGES:
         im = VFV_IMAGES[name]
-        if im.size[0] == width and im.size[1] == height and im.is_float == float_buffer:
-            return im
-        # make a new one if properties are now outdated
-        bpy.data.images.remove(im)
+        try:
+            if im.size[0] == width and im.size[1] == height and im.is_float == float_buffer:
+                return im
+            # make a new one if properties are now outdated
+            bpy.data.images.remove(im)
+        except ReferenceError:
+            # can occur if undoing image creation (our own reference isn't updated)
+            pass
+        del VFV_IMAGES[name]
 
     # make a new one!
     im = bpy.data.images.new(

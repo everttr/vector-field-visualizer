@@ -14,6 +14,7 @@ __all__ = [
     'get_shader_grid',
     'get_shader_random',
     'get_shader_entropy_field',
+    'get_shader_map_framebuffer',
     'get_shader_priority',
 ]
 
@@ -27,7 +28,25 @@ _PIXEL_FORMAT_DICT = {
     'UINT':{1:'R32UI', 2:'RG32UI', 4:'RGBA32UI'},
 } # no RGB32X? this is why we use SSBOs...
 
-def ndarray_to_texture(arr: np.ndarray, type: str, vec_size: int=1) -> GPUTexture:
+def _configure_texture(
+    texture: GPUTexture,
+    linear_filter: bool=True,
+    anisotropic_filter: bool=False,
+    extend_mode: str='EXTEND'
+) -> GPUTexture:
+    # texture.mipmap_mode(False, False) # either the documentation is wrong or this function is bugged
+    texture.filter_mode(linear_filter)
+    texture.anisotropic_filter(anisotropic_filter) # can't even turn mipmaps on so like...
+    texture.extend_mode(extend_mode)
+    return texture
+
+def ndarray_to_texture(
+    arr: np.ndarray,
+    type: str,
+    vec_size: int=1,
+    linear_filter: bool=True,
+    extend_mode: str='EXTEND',
+) -> GPUTexture:
     if vec_size > 1:
         texture_dims = arr.shape[:-1]
     else:
@@ -37,15 +56,19 @@ def ndarray_to_texture(arr: np.ndarray, type: str, vec_size: int=1) -> GPUTextur
 
     buffer = Buffer(type, arr.shape, arr)
     texture = GPUTexture(size=(arr.shape[0], arr.shape[1], arr.shape[2]), layers=0, format=pixel_format, data=buffer)
-    # texture.mipmap_mode(False, False) # either the documentation is wrong or this function is bugged
-    texture.filter_mode(True) # just a boolean? sure, I guess
-    return texture
+    return _configure_texture(texture, linear_filter=linear_filter, extend_mode=extend_mode)
 
 def ndarray_to_ssbo(arr: np.ndarray, type: str) -> GPUStorageBuf:
     buffer = Buffer(type, arr.shape, arr)
     return GPUStorageBuf(buffer)
 
-def size_to_texture(size: tuple[int], type: str, vec_size: int=1) -> GPUTexture:
+def size_to_texture(
+    size: tuple[int],
+    type: str,
+    vec_size: int=1,
+    linear_filter: bool=True,
+    extend_mode: str='EXTEND',
+) -> GPUTexture:
     if vec_size > 1:
         texture_dims = size[:-1]
     else:
@@ -54,9 +77,7 @@ def size_to_texture(size: tuple[int], type: str, vec_size: int=1) -> GPUTexture:
 
     buffer = Buffer(type, size)
     texture = GPUTexture(size=texture_dims, layers=0, format=pixel_format, data=buffer)
-    # texture.mipmap_mode(False, False) # either the documentation is wrong or this function is bugged
-    texture.filter_mode(True) # just a boolean? sure, I guess
-    return texture
+    return _configure_texture(texture, linear_filter=linear_filter, extend_mode=extend_mode)
 
 def size_to_ssbo(size: int, type: str) -> GPUStorageBuf:
     buffer = Buffer(type, size)
@@ -77,6 +98,7 @@ SHADER_SRC_PATH = Path(__file__).parent / 'shader_src'
 SHADER_FILE_GRID = 'grid.glsl'
 SHADER_FILE_RAND = 'rand.glsl'
 SHADER_FILE_ENTROPY_FIELD = 'entropy_field.glsl'
+SHADER_FILE_MAP_FRAMEBUFFER = 'map_framebuffer.glsl'
 SHADER_FILE_PRIORITY = 'priority.glsl'
 
 GRID_LOCAL_GROUP_SIZE = (4, 4, 4) # product must be under min of 1024 (might need to fiddle with for performance)
@@ -85,6 +107,8 @@ RAND_LOCAL_GROUP_SIZE = (64, 1, 1)
 RAND_SHADER = None
 ENTROPY_FIELD_LOCAL_GROUP_SIZE = (4, 4, 4)
 ENTROPY_FIELD_SHADER = None
+MAP_FRAMEBUFFER_LOCAL_GROUP_SIZE = (8, 8, 1)
+MAP_FRAMEBUFFER_SHADER = None
 PRIORITY_LOCAL_GROUP_SIZE = (64, 1, 1)
 PRIORITY_SHADER = None
 
@@ -100,102 +124,196 @@ class ComputeShaderWrapper:
         self.shader = shader
         self.local_group_size = local_group_size
 
+def _make_shader(
+    filename: str,
+    local_group_size: tuple[int],
+    samplers: list[tuple[str, str]]=None, # [(type, name)]
+    ssbos: list[tuple[str, str, set[str]]]=None, # [(type, name, qualifiers)]
+    textures: list[tuple[str, str, str, set[str]]]=None, # [(format, type, name, qualifiers)]
+    uniform_buf: list[tuple[str, str]]=None, # [(type, name)]
+    uniform_consts: list[tuple[str, str]]=None, # [(type, name)]
+    defines: list[tuple[str, str]]=None, # [(identifier, value)]
+) -> ComputeShaderWrapper:
+    '''Compiles a given shader source with the given uniforms, samplers, etc.'''
+    global SHADER_SRC_PATH
+
+    shader_info = GPUShaderCreateInfo()
+    # Samplers
+    if samplers is not None:
+        for i, (type, name) in enumerate(samplers):
+            shader_info.sampler(i, type, name)
+    # SSBOS
+    if ssbos is not None:
+        for i, (type, name, qualifiers) in enumerate(ssbos):
+            shader_info.storage_buf(i, type, name, qualifiers=qualifiers)
+    # Textures/Images
+    if textures is not None:
+        for i, (format, type, name, qualifiers) in enumerate(textures):
+            shader_info.image(i, format, type, name, qualifiers=qualifiers)
+    # Uniform Buffers
+    if uniform_buf is not None:
+        for i, (type, name) in enumerate(uniform_buf):
+            shader_info.uniform_buf(i, type, name)
+    # Uniform Constants
+    # (Blender calls them push constants but I believe that's misapplied Vulkan terminology?)
+    if uniform_consts is not None:
+        for (type, name) in uniform_consts:
+            shader_info.push_constant(type, name)
+    # Defines/Macros
+    if defines is not None:
+        for (identifier, value) in defines:
+            shader_info.define(identifier, value)
+    shader_info.local_group_size(local_group_size[0], local_group_size[1], local_group_size[2])
+    with (SHADER_SRC_PATH / filename).open('rt') as f:
+        shader_info.compute_source(f.read())
+    shader = ComputeShaderWrapper(gpu.shader.create_from_info(shader_info), local_group_size)
+    del shader_info
+    return shader
+
 def get_shader_grid() -> ComputeShaderWrapper:
     '''Retrieves and/or compiles the grid-based streamline compute shader'''
-    global SHADER_SRC_PATH
     global SHADER_FILE_GRID
     global GRID_LOCAL_GROUP_SIZE
     global GRID_SHADER
 
     if GRID_SHADER is None:
-        shader_info = GPUShaderCreateInfo()
-        shader_info.sampler(0, 'FLOAT_3D', 'vf_data')
-        shader_info.storage_buf(0, 'vec3', 'sl_points[]', qualifiers={'WRITE'})
-        shader_info.storage_buf(1, 'int', 'sl_ends[]', qualifiers={'WRITE'})
-        shader_info.push_constant('IVEC3', 'seed_dims')
-        shader_info.push_constant('VEC3', 'world_dims')
-        shader_info.push_constant('UINT', 'step_count')
-        shader_info.push_constant('FLOAT', 'step_size')
-        shader_info.local_group_size(GRID_LOCAL_GROUP_SIZE[0], GRID_LOCAL_GROUP_SIZE[1], GRID_LOCAL_GROUP_SIZE[2])
-        with (SHADER_SRC_PATH / SHADER_FILE_GRID).open('rt') as f:
-            shader_info.compute_source(f.read())
-        GRID_SHADER = ComputeShaderWrapper(gpu.shader.create_from_info(shader_info), GRID_LOCAL_GROUP_SIZE)
-        del shader_info
+        GRID_SHADER = _make_shader(
+            filename=SHADER_FILE_GRID,
+            local_group_size=GRID_LOCAL_GROUP_SIZE,
+            samplers=[
+                ('FLOAT_3D', 'vf_data'),
+            ],
+            ssbos=[
+                ('vec3', 'sl_points[]', {'WRITE'}),
+                ('int', 'sl_ends[]', {'WRITE'}),
+            ],
+            textures=None,
+            uniform_consts=[
+                ('IVEC3', 'seed_dims'),
+                ('VEC3', 'world_dims'),
+                ('UINT', 'step_count'),
+                ('FLOAT', 'step_size'),
+            ],
+            defines=None,
+        )
     return GRID_SHADER
 
 def get_shader_random() -> ComputeShaderWrapper:
     '''Retrieves and/or compiles the randomly-seeded streamline compute shader'''
-    global SHADER_SRC_PATH
     global SHADER_FILE_RAND
     global RAND_LOCAL_GROUP_SIZE
     global RAND_SHADER
 
     if RAND_SHADER is None:
-        shader_info = GPUShaderCreateInfo()
-        shader_info.sampler(0, 'FLOAT_3D', 'vf_data')
-        shader_info.storage_buf(0, 'vec3', 'sl_points[]', qualifiers={'WRITE'})
-        shader_info.storage_buf(1, 'int', 'sl_ends[]', qualifiers={'WRITE'})
-        shader_info.push_constant('INT', 'seed')
-        shader_info.push_constant('UINT', 'seed_count')
-        shader_info.push_constant('VEC3', 'world_dims')
-        shader_info.push_constant('UINT', 'step_count')
-        shader_info.push_constant('FLOAT', 'step_size')
-        shader_info.local_group_size(RAND_LOCAL_GROUP_SIZE[0], RAND_LOCAL_GROUP_SIZE[1], RAND_LOCAL_GROUP_SIZE[2])
-        with (SHADER_SRC_PATH / SHADER_FILE_RAND).open('rt') as f:
-            shader_info.compute_source(f.read())
-        RAND_SHADER = ComputeShaderWrapper(gpu.shader.create_from_info(shader_info), RAND_LOCAL_GROUP_SIZE)
-        del shader_info
+        RAND_SHADER = _make_shader(
+            filename=SHADER_FILE_RAND,
+            local_group_size=RAND_LOCAL_GROUP_SIZE,
+            samplers=[
+                ('FLOAT_3D', 'vf_data'),
+            ],
+            ssbos=[
+                ('vec3', 'sl_points[]', {'WRITE'}),
+                ('int', 'sl_ends[]', {'WRITE'}),
+            ],
+            textures=None,
+            uniform_consts=[
+                ('INT', 'seed'),
+                ('UINT', 'seed_count'),
+                ('VEC3', 'world_dims'),
+                ('UINT', 'step_count'),
+                ('FLOAT', 'step_size'),
+            ],
+            defines=None,
+        )
     return RAND_SHADER
 
 def get_shader_entropy_field() -> ComputeShaderWrapper:
     '''Retrieves and/or compiles the entropy field calculation compute shader'''
-    global SHADER_SRC_PATH
     global SHADER_FILE_ENTROPY_FIELD
     global ENTROPY_FIELD_LOCAL_GROUP_SIZE
     global ENTROPY_FIELD_SHADER
 
     if ENTROPY_FIELD_SHADER is None:
-        shader_info = GPUShaderCreateInfo()
-        shader_info.sampler(0, 'FLOAT_3D', 'vf_data')
-        shader_info.image(0, 'R32F', 'FLOAT_3D', 'entropy', qualifiers={'WRITE'})
-        shader_info.image(1, 'R32F', 'FLOAT_2D', 'MEP_val', qualifiers={'READ', 'WRITE'}) # the race condition read/wrighte here, officer
-        shader_info.image(2, 'R32F', 'FLOAT_2D', 'MEP_depth', qualifiers={'WRITE'})
-        shader_info.push_constant('VEC3', 'world_dims')
-        shader_info.push_constant('MAT4', 'local_to_camera_mat')
-        shader_info.push_constant('VEC3', 'norm_offset')
-        shader_info.push_constant('VEC3', 'norm_scale')
-        shader_info.define('HISTOGRAM_LEN', '8') # might be good to fiddle with this number
-        shader_info.local_group_size(ENTROPY_FIELD_LOCAL_GROUP_SIZE[0], ENTROPY_FIELD_LOCAL_GROUP_SIZE[1], ENTROPY_FIELD_LOCAL_GROUP_SIZE[2])
-        with (SHADER_SRC_PATH / SHADER_FILE_ENTROPY_FIELD).open('rt') as f:
-            shader_info.compute_source(f.read())
-        ENTROPY_FIELD_SHADER = ComputeShaderWrapper(gpu.shader.create_from_info(shader_info), ENTROPY_FIELD_LOCAL_GROUP_SIZE)
-        del shader_info
+        ENTROPY_FIELD_SHADER = _make_shader(
+            filename=SHADER_FILE_ENTROPY_FIELD,
+            local_group_size=ENTROPY_FIELD_LOCAL_GROUP_SIZE,
+            samplers=[
+                ('FLOAT_3D', 'vf_data'),
+            ],
+            ssbos=None,
+            textures=[
+                ('R32F', 'FLOAT_3D', 'entropy', {'WRITE'}),
+            ],
+            uniform_consts=[
+                ('VEC3', 'world_dims'),
+            ],
+            defines=[
+                ('HISTOGRAM_LEN', '8'), # might be good to fiddle with this number
+            ],
+        )
     return ENTROPY_FIELD_SHADER
+
+def get_shader_map_framebuffer() -> ComputeShaderWrapper:
+    '''Retrieves and/or compiles the entropy field calculation compute shader'''
+    global SHADER_FILE_MAP_FRAMEBUFFER
+    global MAP_FRAMEBUFFER_LOCAL_GROUP_SIZE
+    global MAP_FRAMEBUFFER_SHADER
+
+    if MAP_FRAMEBUFFER_SHADER is None:
+        MAP_FRAMEBUFFER_SHADER = _make_shader(
+            filename=SHADER_FILE_MAP_FRAMEBUFFER,
+            local_group_size=MAP_FRAMEBUFFER_LOCAL_GROUP_SIZE,
+            samplers=[
+                ('FLOAT_3D', 'entropy'),
+            ],
+            ssbos=None,
+            textures=[
+                ('R32F', 'FLOAT_2D', 'MEP_val', {'READ', 'WRITE'}),
+                ('R32F', 'FLOAT_2D', 'MEP_depth', {'WRITE'}),
+            ],
+            uniform_consts=[
+                ('UINT', 'sample_count'),
+                ('VEC3', 'world_dims'),
+                ('VEC2', 'image_offset'),
+                ('VEC2', 'image_range'),
+                ('FLOAT', 'depth_offset'),
+                ('FLOAT', 'depth_range'),
+                ('MAT4', 'inv_proj_mat'),
+                ('MAT4', 'cam_to_vf_mat'),
+            ],
+            defines=None,
+        )
+    return MAP_FRAMEBUFFER_SHADER
 
 def get_shader_priority() -> ComputeShaderWrapper:
     '''Retrieves and/or compiles the entropy field calculation compute shader'''
-    global SHADER_SRC_PATH
     global SHADER_FILE_PRIORITY
     global PRIORITY_LOCAL_GROUP_SIZE
     global PRIORITY_SHADER
 
     if PRIORITY_SHADER is None:
-        shader_info = GPUShaderCreateInfo()
-        shader_info.sampler(0, 'FLOAT_3D', 'entropy')
-        shader_info.sampler(1, 'FLOAT_2D', 'MEP_val')
-        shader_info.sampler(2, 'FLOAT_2D', 'MEP_depth')
-        shader_info.storage_buf(0, 'vec3', 'sl_points[]', qualifiers={'READ'})
-        shader_info.storage_buf(1, 'int', 'sl_ends[]', qualifiers={'READ'})
-        shader_info.storage_buf(2, 'float', 'priority[]', qualifiers={'WRITE'})
-        shader_info.push_constant('UINT', 'max_points')
-        shader_info.push_constant('UINT', 'num_streamlines')
-        shader_info.push_constant('MAT4', 'local_to_camera_mat')
-        shader_info.push_constant('VEC3', 'norm_offset')
-        shader_info.push_constant('VEC3', 'norm_scale')
-        shader_info.local_group_size(PRIORITY_LOCAL_GROUP_SIZE[0], PRIORITY_LOCAL_GROUP_SIZE[1], PRIORITY_LOCAL_GROUP_SIZE[2])
-        with (SHADER_SRC_PATH / SHADER_FILE_PRIORITY).open('rt') as f:
-            shader_info.compute_source(f.read())
-        PRIORITY_SHADER = ComputeShaderWrapper(gpu.shader.create_from_info(shader_info), PRIORITY_LOCAL_GROUP_SIZE)
-        del shader_info
+        PRIORITY_SHADER = _make_shader(
+            filename=SHADER_FILE_PRIORITY,
+            local_group_size=PRIORITY_LOCAL_GROUP_SIZE,
+            samplers=[
+                ('FLOAT_3D', 'entropy'),
+                ('FLOAT_2D', 'MEP_val'),
+                ('FLOAT_2D', 'MEP_depth'),
+            ],
+            ssbos=[
+                ('vec3', 'sl_points[]', {'READ'}),
+                ('int', 'sl_ends[]', {'READ'}),
+                ('float', 'priority[]', {'WRITE'}),
+            ],
+            textures=None,
+            uniform_consts=[
+                ('UINT', 'max_points'),
+                ('UINT', 'num_streamlines'),
+                ('VEC3', 'world_dims'),
+                ('VEC2', 'image_offset'),
+                ('VEC2', 'image_range'),
+                ('MAT4', 'local_to_camera_mat'),
+            ],
+            defines=None,
+        )
     return PRIORITY_SHADER
-
