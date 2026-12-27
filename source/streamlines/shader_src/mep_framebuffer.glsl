@@ -8,6 +8,14 @@ void main()
     if (global_id.x >= framebuffer_dims.x || global_id.y >= framebuffer_dims.y)
         return;
 
+    // Extract inputs from UBO(s)
+    vec3 world_dims = vec3(float_params[0], float_params[1], float_params[2]);
+    vec2 image_offset = vec2(float_params[3], float_params[4]);
+    vec2 image_range = vec2(float_params[5], float_params[6]);
+    float depth_offset = float_params[7];
+    float depth_range = float_params[8];
+    uint sample_count = uint_params[0];
+
     // Take a bunch of samples along this ray
     ivec2 image_coord = ivec2(global_id);
     vec2 start = (vec2(global_id) / vec2(framebuffer_dims)) * image_range + image_offset;

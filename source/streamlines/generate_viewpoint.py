@@ -178,14 +178,23 @@ def generate_viewpoint(
     # calculate view-dependent maximum entropy framebuffer (MEF)
     # ~~~~~~~~~~~~~~~~~~~~
     # prepare inputs
-    shader_wrapper = get_shader_map_framebuffer()
-    MEP_size = (max(1, int(entropy_framebuffer_res)), max(1, int(entropy_framebuffer_res)))
+    shader_wrapper = get_shader_mep_framebuffer()
+    MEF_size = (max(1, int(entropy_framebuffer_res)), max(1, int(entropy_framebuffer_res)))
     # take at a minimum approx. X samples per grid cell intersected
     sample_count = min(2048, max(16, int(np.max(vf.size) * np.sqrt(3) * 3)))
+    # put most inputs into uniform buffers (because min size for constants is 128 bytes)
+    mef_float_params = ndarray_to_uniform(np.concat((
+        world_dims,
+        image_offset,
+        image_range,
+        (float(depth_offset),),
+        (float(depth_range),),
+    ), dtype=np.float32), type='FLOAT')
+    mef_uint_params = ndarray_to_uniform(np.array((sample_count,), dtype=np.uint32), type='UINT')
 
     # create buffers
-    MEP_val_texture = size_to_texture(MEP_size, type='FLOAT')
-    MEP_depth_texture = size_to_texture(MEP_size, type='FLOAT')
+    MEP_val_texture = size_to_texture(MEF_size, type='FLOAT')
+    MEP_depth_texture = size_to_texture(MEF_size, type='FLOAT')
 
     # dispatch it!
     shader = shader_wrapper.shader
@@ -194,18 +203,14 @@ def generate_viewpoint(
     shader.uniform_sampler('entropy', entropy_texture)
     shader.image('MEP_val', MEP_val_texture)
     shader.image('MEP_depth', MEP_depth_texture)
-    shader.uniform_int('sample_count', sample_count)
     shader.uniform_float('inv_proj_mat', inv_proj_mat)
     shader.uniform_float('cam_to_vf_mat', cam_to_vf_mat)
-    shader.uniform_float('image_offset', image_offset)
-    shader.uniform_float('image_range', image_range)
-    shader.uniform_float('depth_offset', float(depth_offset))
-    shader.uniform_float('depth_range', float(depth_range))
-    shader.uniform_float('world_dims', world_dims)
+    shader.uniform_block('float_params', mef_float_params)
+    shader.uniform_block('uint_params', mef_uint_params)
     gpu.compute.dispatch(
         shader,
-        ceil(MEP_size[0] / local_group_size[0]),
-        ceil(MEP_size[1] / local_group_size[1]),
+        ceil(MEF_size[0] / local_group_size[0]),
+        ceil(MEF_size[1] / local_group_size[1]),
         1
     )
 
@@ -278,8 +283,8 @@ def generate_viewpoint(
         create_volume_from_field(context, vf, field=entropy_data, bounds_max=bounds_max)
     if output_entropy_framebuffers:
         # create images from MEP framebuffer values
-        MEP_val_data = read_from_gpu(MEP_val_texture, dtype=np.float32, shape=MEP_size)
-        MEP_depth_data = read_from_gpu(MEP_depth_texture, dtype=np.float32, shape=MEP_size)
+        MEP_val_data = read_from_gpu(MEP_val_texture, dtype=np.float32, shape=MEF_size)
+        MEP_depth_data = read_from_gpu(MEP_depth_texture, dtype=np.float32, shape=MEF_size)
         # normalize both values
         MEP_val_data = normalize_ndarray(MEP_val_data)
         MEP_depth_data = normalize_ndarray(MEP_depth_data)

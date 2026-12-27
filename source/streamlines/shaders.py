@@ -1,12 +1,14 @@
 import bpy
 import gpu
 import numpy as np
-from gpu.types import GPUShaderCreateInfo, GPUShader, GPUTexture, GPUStorageBuf, Buffer
+from math import ceil
+from gpu.types import GPUShaderCreateInfo, GPUShader, GPUTexture, GPUStorageBuf, GPUUniformBuf, Buffer
 from pathlib import Path
 
 __all__ = [
     'ndarray_to_texture',
     'ndarray_to_ssbo',
+    'ndarray_to_uniform',
     'size_to_texture',
     'size_to_ssbo',
     'read_from_gpu',
@@ -14,7 +16,7 @@ __all__ = [
     'get_shader_grid',
     'get_shader_random',
     'get_shader_entropy_field',
-    'get_shader_map_framebuffer',
+    'get_shader_mep_framebuffer',
     'get_shader_priority',
 ]
 
@@ -62,6 +64,19 @@ def ndarray_to_ssbo(arr: np.ndarray, type: str) -> GPUStorageBuf:
     buffer = Buffer(type, arr.shape, arr)
     return GPUStorageBuf(buffer)
 
+def ndarray_to_uniform(arr: np.ndarray, type: str, vec4pad: bool=True) -> GPUUniformBuf:
+    # UBOs required to be array of gvec4's
+    if vec4pad and arr.shape[-1] % 4 != 0:
+        shape = list(arr.shape)
+        shape[-1] = int(ceil(arr.shape[-1] / 4) * 4)
+        padding = [(0, 0)] * len(shape)
+        padding[-1] = (0, shape[-1] - arr.shape[-1])
+        arr = np.pad(arr, padding)
+    else:
+        shape = arr.shape
+    buffer = Buffer(type, shape, arr)
+    return GPUUniformBuf(buffer)
+
 def size_to_texture(
     size: tuple[int],
     type: str,
@@ -98,7 +113,7 @@ SHADER_SRC_PATH = Path(__file__).parent / 'shader_src'
 SHADER_FILE_GRID = 'grid.glsl'
 SHADER_FILE_RAND = 'rand.glsl'
 SHADER_FILE_ENTROPY_FIELD = 'entropy_field.glsl'
-SHADER_FILE_MAP_FRAMEBUFFER = 'map_framebuffer.glsl'
+SHADER_FILE_MEP_FRAMEBUFFER = 'mep_framebuffer.glsl'
 SHADER_FILE_PRIORITY = 'priority.glsl'
 
 GRID_LOCAL_GROUP_SIZE = (4, 4, 4) # product must be under min of 1024 (might need to fiddle with for performance)
@@ -107,8 +122,8 @@ RAND_LOCAL_GROUP_SIZE = (64, 1, 1)
 RAND_SHADER = None
 ENTROPY_FIELD_LOCAL_GROUP_SIZE = (4, 4, 4)
 ENTROPY_FIELD_SHADER = None
-MAP_FRAMEBUFFER_LOCAL_GROUP_SIZE = (8, 8, 1)
-MAP_FRAMEBUFFER_SHADER = None
+MEP_FRAMEBUFFER_LOCAL_GROUP_SIZE = (8, 8, 1)
+MEP_FRAMEBUFFER_SHADER = None
 PRIORITY_LOCAL_GROUP_SIZE = (64, 1, 1)
 PRIORITY_SHADER = None
 
@@ -253,16 +268,16 @@ def get_shader_entropy_field() -> ComputeShaderWrapper:
         )
     return ENTROPY_FIELD_SHADER
 
-def get_shader_map_framebuffer() -> ComputeShaderWrapper:
+def get_shader_mep_framebuffer() -> ComputeShaderWrapper:
     '''Retrieves and/or compiles the entropy field calculation compute shader'''
-    global SHADER_FILE_MAP_FRAMEBUFFER
-    global MAP_FRAMEBUFFER_LOCAL_GROUP_SIZE
-    global MAP_FRAMEBUFFER_SHADER
+    global SHADER_FILE_MEP_FRAMEBUFFER
+    global MEP_FRAMEBUFFER_LOCAL_GROUP_SIZE
+    global MEP_FRAMEBUFFER_SHADER
 
-    if MAP_FRAMEBUFFER_SHADER is None:
-        MAP_FRAMEBUFFER_SHADER = _make_shader(
-            filename=SHADER_FILE_MAP_FRAMEBUFFER,
-            local_group_size=MAP_FRAMEBUFFER_LOCAL_GROUP_SIZE,
+    if MEP_FRAMEBUFFER_SHADER is None:
+        MEP_FRAMEBUFFER_SHADER = _make_shader(
+            filename=SHADER_FILE_MEP_FRAMEBUFFER,
+            local_group_size=MEP_FRAMEBUFFER_LOCAL_GROUP_SIZE,
             samplers=[
                 ('FLOAT_3D', 'entropy'),
             ],
@@ -271,19 +286,31 @@ def get_shader_map_framebuffer() -> ComputeShaderWrapper:
                 ('R32F', 'FLOAT_2D', 'MEP_val', {'READ', 'WRITE'}),
                 ('R32F', 'FLOAT_2D', 'MEP_depth', {'WRITE'}),
             ],
+            uniform_buf=[
+                # [
+                #   world_dims[0],
+                #   world_dims[1],
+                #   world_dims[2],
+                #   image_offset[0],
+                #   image_offset[1],
+                #   image_range[0],
+                #   image_range[1],
+                #   depth_offset,
+                #   depth_range,
+                # ]
+                ('float', 'float_params[]'),
+                # [
+                #   sample_count,
+                # ]
+                ('uint', 'uint_params[]'),
+            ],
             uniform_consts=[
-                ('UINT', 'sample_count'),
-                ('VEC3', 'world_dims'),
-                ('VEC2', 'image_offset'),
-                ('VEC2', 'image_range'),
-                ('FLOAT', 'depth_offset'),
-                ('FLOAT', 'depth_range'),
                 ('MAT4', 'inv_proj_mat'),
                 ('MAT4', 'cam_to_vf_mat'),
             ],
             defines=None,
         )
-    return MAP_FRAMEBUFFER_SHADER
+    return MEP_FRAMEBUFFER_SHADER
 
 def get_shader_priority() -> ComputeShaderWrapper:
     '''Retrieves and/or compiles the entropy field calculation compute shader'''
