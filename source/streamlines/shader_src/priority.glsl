@@ -15,7 +15,8 @@ void main()
     float local_ent;
     float max_ent;
     float max_depth;
-    for (uint i = uint(sl_ends[global_id]-1); i >= 0; --i)
+    uint len = sl_ends[global_id];
+    for (uint i = 0; i < len; ++i)
     {
         // Grab point in local coords
         p = sl_points[streamline_start + i];
