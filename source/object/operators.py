@@ -19,6 +19,7 @@ def create_vector_field_object(
     # create & place new object linked with created data
     obj = bpy.data.objects.new('Vector Field', pc)
     context.scene.collection.objects.link(obj)
+    obj.location = context.scene.cursor.location.copy()
 
     # set custom properties as required
     vfhandler_from_pc_new(obj, pc, size, dims, context=None)
@@ -628,8 +629,22 @@ class VIEW3D_PT_vector_field_management(bpy.types.Panel):
     def draw(self, context):
         layout = self.layout
         obj = context.active_object
+        vf = get_obj_vector_field(obj, context=None)
 
-        layout.separator()
+        i_header, i_body = layout.panel(self.bl_idname + '_info', default_closed=True)
+        i_header.label(text='Info')
+        if i_body is not None:
+            col = i_body.column(align=True)
+            split = col.split(factor=0.3)
+            split.label_markdown(text=f'**Object**')
+            split.label(text=obj.name)
+            split = col.split(factor=0.3)
+            split.label_markdown(text=f'**Data**')
+            split.label(text=obj.data.name)
+            split = col.split(factor=0.3)
+            split.label_markdown(text=f'**Size**')
+            split.label(text=str(vf.size))
+
         m_header, m_body = layout.panel(self.bl_idname + '_modify')
         m_header.label(text='Modify')
         if m_body is not None:

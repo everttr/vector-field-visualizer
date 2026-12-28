@@ -72,9 +72,6 @@ def calc_coordinate_grid_arr(
         )
     ).T.reshape((-1, 3))
 
-def get_pc_vector_field(pc: bpy.types.PointCloud) -> VectorFieldHandler:
-    '''Parses a point cloud as a vector field'''
-
 def get_obj_vector_field(
     obj: bpy.types.Object,
     context: bpy.types.Context=None,
