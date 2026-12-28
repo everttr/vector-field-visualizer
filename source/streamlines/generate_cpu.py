@@ -15,11 +15,8 @@ __all__ = [
 #        Globals
 # ~~~~~~~~~~~~~~~~~~~~
 
-DEBUG_PRINTING = False
 # threshold to consider a vector field's value as 0 (AKA it's a singularity and we have to stop there)
-SINGULARITY_THRESH = 1e-12
-# threshold to the border to not bother extending a clipped curve
-BOUNDARY_EXTENSION_CLIP_THRESH = 1e-6
+SINGULARITY_THRESH = 1e-8
 # threshold to consider a dimension to be be zero-width and not draw more than one streamline across it
 ZERO_WIDTH_DIM_THRESH = 1e-10
 
@@ -33,26 +30,17 @@ class _IterData:
     step_size: float
     bounds_min: npt.ArrayLike
     bounds_max: npt.ArrayLike
-    boundary_x: bool
-    boundary_y: bool
-    boundary_z: bool
 
     def __init__(self,
         vf_data: VectorFieldDataWrangler,
         step_size: float,
         bounds_min: npt.ArrayLike,
         bounds_max: npt.ArrayLike,
-        boundary_x: bool,
-        boundary_y: bool,
-        boundary_z: bool
     ):
         self.vf_data = vf_data
         self.step_size = step_size
         self.bounds_min = bounds_min
         self.bounds_max = bounds_max
-        self.boundary_x = boundary_x
-        self.boundary_y = boundary_y
-        self.boundary_z = boundary_z
 
 def _iter_step_debug(prev: npt.ArrayLike, iter_data: _IterData) -> tuple[npt.ArrayLike, bool]:
     '''For debugging trilinear sampling, each streamline is only 3 points'''
@@ -72,50 +60,9 @@ def _iter_step(prev: npt.ArrayLike, iter_data: _IterData) -> tuple[npt.ArrayLike
     if norm <= SINGULARITY_THRESH:
         return None, True
     curr += vec * (iter_data.step_size / norm)
-    # end & clip vector if we've exceeded bounds
+    # end if we're now out of bounds (to be clipped later)
     if np.any(curr<iter_data.bounds_min) or np.any(curr>iter_data.bounds_max):
-        # find which border plane it intersected first and use the point on its edge
-        if DEBUG_PRINTING:
-            print(f'- streamline clipping from {prev} to {curr}')
-        to = curr - prev
-        bees = []
-        # equation of a line: (x - x_0) / x_dir = (y - y_0) / y_dir = (z - z_0) / z_dir
-        # so if we know x=x_bound, then:
-        #   - y = y_0 + y_dir * x_val
-        #   - z = z_0 + z_dir * x_val
-        # where x_val = (x_bound - x_0) / x_dir
-
-        if iter_data.boundary_x:
-            # YZ-min
-            b_val = (iter_data.bounds_min[0] - curr[0]) / to[0] if to[0] != 0 else np.nan
-            bees.append(np.array((iter_data.bounds_min[0], curr[1] + to[1] * b_val, curr[2] + to[2] * b_val)))
-            # YZ-max
-            b_val = (iter_data.bounds_max[0] - curr[0]) / to[0] if to[0] != 0 else np.nan
-            bees.append(np.array((iter_data.bounds_max[0], curr[1] + to[1] * b_val, curr[2] + to[2] * b_val)))
-
-        if iter_data.boundary_y:
-            # XZ-min
-            b_val = (iter_data.bounds_min[1] - curr[1]) / to[1] if to[1] != 0 else np.nan
-            bees.append(np.array((curr[0] + to[0] * b_val, iter_data.bounds_min[1], curr[2] + to[2] * b_val)))
-            # XZ-max
-            b_val = (iter_data.bounds_max[1] - curr[1]) / to[1] if to[1] != 0 else np.nan
-            bees.append(np.array((curr[0] + to[0] * b_val, iter_data.bounds_max[1], curr[2] + to[2] * b_val)))
-
-        if iter_data.boundary_z:
-            # XY-min
-            b_val = (iter_data.bounds_min[2] - curr[2]) / to[2] if to[2] != 0 else np.nan
-            bees.append(np.array((curr[0] + to[0] * b_val, curr[1] + to[1] * b_val, iter_data.bounds_min[2])))
-            # XY-max
-            b_val = (iter_data.bounds_max[2] - curr[2]) / to[2] if to[2] != 0 else np.nan
-            bees.append(np.array((curr[0] + to[0] * b_val, curr[1] + to[1] * b_val, iter_data.bounds_max[2])))
-
-        # choose plane-intersection with smallest distance to last position
-        dists = np.linalg.norm(np.subtract(np.array(bees), prev), axis=1)
-        mindist = np.argmin(dists)
-        if dists[mindist] <= BOUNDARY_EXTENSION_CLIP_THRESH:
-            # if the previous point was already on the border enough, don't bother extending it
-            return None, True
-        return bees[np.argmin(dists)], True
+        return curr, True
     # otherwise, carry on
     return curr, False
 
@@ -214,6 +161,7 @@ def _generate(
     iter_limit: int=200,
     name: str='Vector Field',
     output_curve: bool=True,
+    boundary_clip: bool=True,
 ) -> bpy.types.Curve | np.ndarray:
     '''Generates simple streamlines from the given seed points'''
 
@@ -225,16 +173,11 @@ def _generate(
         step_size=step_size,
         bounds_min=bounds_min,
         bounds_max=bounds_max,
-        boundary_x=vf.size[0] > 1,
-        boundary_y=vf.size[1] > 1,
-        boundary_z=vf.size[2] > 1,
         )
 
     # calculate streamlines from given seed points
     streamlines = [None] * len(seed_points) # my iterators implement this. cool it, ok? it's python.
     for i, p in enumerate(seed_points):
-        if DEBUG_PRINTING:
-            print(f'seed point {i}: {p}')
         # forward pass
         forward = [p]
         iter_data.step_size = step_size
@@ -257,8 +200,10 @@ def _generate(
         streamline = backward[::-1] + forward[1:]
         if len(streamline) > 1:
             streamlines.append(streamline)
-        elif DEBUG_PRINTING:
-            print(f'- not added, streamline invalid')
+
+    # optionally clip streamlines to boundaries
+    if boundary_clip:
+        clip_streamlines(streamlines, bounds_min, bounds_max, data_size=vf.size)
 
     # if for internal use, output raw data
     if not output_curve:
@@ -277,6 +222,7 @@ def generate_grid_cpu(
     iter_limit: int=200,
     name: str='Vector Field',
     output_curve: bool=True,
+    boundary_clip: bool=True,
 ) -> bpy.types.Curve | np.ndarray:
     '''Generates simple streamlines from regular grid points within the bounds'''
     bounds_min, bounds_max = vf.get_bounds()
@@ -292,6 +238,7 @@ def generate_grid_cpu(
         iter_limit=iter_limit,
         name=name,
         output_curve=output_curve,
+        boundary_clip=boundary_clip,
     )
 
 def generate_random_cpu(
@@ -303,6 +250,7 @@ def generate_random_cpu(
     iter_limit: int=200,
     name: str='Vector Field',
     output_curve: bool=True,
+    boundary_clip: bool=True,
 ) -> bpy.types.Curve | np.ndarray:
     '''Generates simple streamlines from random seed points within the bounds'''
     bounds_min, bounds_max = vf.get_bounds()
@@ -314,4 +262,5 @@ def generate_random_cpu(
         iter_limit=iter_limit,
         name=name,
         output_curve=output_curve,
+        boundary_clip=boundary_clip,
     )

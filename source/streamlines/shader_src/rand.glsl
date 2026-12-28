@@ -40,15 +40,15 @@ void main()
     );
     for (i = 0; i < step_count; ++i)
     {
-        // Step vector just a little
-        v = normalize(vec3(texture(vf_data, p))) / divsafe_world_dims;
-        p += v * step_size;
-
         // Boundary condition
         // (clipping done separately because it's comparatively intensive)
         if (p.x < 0 || p.y < 0 || p.z < 0 ||
             p.x > 1 || p.y > 1 || p.z > 1)
             break;
+
+        // Step vector just a little
+        v = normalize(vec3(texture(vf_data, p))) / divsafe_world_dims;
+        p += v * step_size;
 
         // Write streamline point output
         sl_points[points_index + i] = p * world_dims;
@@ -61,15 +61,15 @@ void main()
     points_index += step_count;
     for (i = 0; i < step_count; ++i)
     {
-        // Step vector just a little
-        v = normalize(vec3(texture(vf_data, p))) / divsafe_world_dims;
-        p += v * -step_size;
-
         // Boundary condition
         // (clipping done separately because it's comparatively intensive)
         if (p.x < 0 || p.y < 0 || p.z < 0 ||
             p.x > 1 || p.y > 1 || p.z > 1)
             break;
+
+        // Step vector just a little
+        v = normalize(vec3(texture(vf_data, p))) / divsafe_world_dims;
+        p += v * -step_size;
 
         // Write streamline point output
         sl_points[points_index + i] = p * world_dims;

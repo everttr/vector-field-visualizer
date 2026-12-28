@@ -106,6 +106,7 @@ def generate_viewpoint(
     iter_limit: int=200,
     entropy_framebuffer_res: int=512,
     candidates_chosen: float=0.1,
+    boundary_clip: bool=True,
     output_entropy_field: bool=False,
     output_entropy_framebuffers: bool=False,
     name: str='Vector Field',
@@ -147,6 +148,7 @@ def generate_viewpoint(
         iter_limit=iter_limit,
         name=name,
         output_curve=False,
+        boundary_clip=False, # we do this later
     )
 
     # ~~~~~~~~~~~~~~~~~~~~
@@ -275,8 +277,13 @@ def generate_viewpoint(
     streamlines = [candidate_streamlines[i] for i in selected]
 
     # ~~~~~~~~~~~~~~~~~~~~
-    # convert to curve data
+    # beautify & convert to curve data
     # ~~~~~~~~~~~~~~~~~~~~
+    # we only clip now because it really only matters visually
+    # (beyond very small inaccuracies in priority calculation. oh boo-hoo.)
+    if boundary_clip:
+        clip_streamlines(streamlines, bounds_min, bounds_max, data_size=vf.size)
+
     curve = create_curve_from_streamlines(f'{name} Viewpoint', streamlines)
 
     # ~~~~~~~~~~~~~~~~~~~~

@@ -28,8 +28,10 @@ def _generate(
     iter_limit: int=200,
     name: str='Vector Field',
     output_curve: bool=True,
+    boundary_clip: bool=True,
 ) -> bpy.types.Curve | np.ndarray:
     # prepare inputs
+    bounds_min, bounds_max = vf.get_bounds()
     data_dims = np.array(vf.size)
     world_dims = np.array(vf.dims)
     seed_count = int(np.prod(seed_dims, dtype=np.int32)) # causes error when un-casted... unsure why...
@@ -74,6 +76,10 @@ def _generate(
             casting='no'
         )
 
+    # optionally clip streamlines to boundaries
+    if boundary_clip:
+        clip_streamlines(streamlines, bounds_min, bounds_max, data_size=vf.size)
+
     # if for internal use, output raw data & texture for further calculations
     if not output_curve:
         return streamlines, vf_texture
@@ -93,6 +99,7 @@ def generate_grid_gpu(
     iter_limit: int=200,
     name: str='Vector Field',
     output_curve: bool=True,
+    boundary_clip: bool=True,
 ) -> bpy.types.Curve | np.ndarray:
     seed_dims = np.array(grid_size)
     return _generate(
@@ -105,6 +112,7 @@ def generate_grid_gpu(
         iter_limit=iter_limit,
         name=name,
         output_curve=output_curve,
+        boundary_clip=boundary_clip,
     )
 
 def _set_uniforms_random(shader, seed, seed_count):
@@ -119,6 +127,7 @@ def generate_random_gpu(
     iter_limit: int=200,
     name: str='Vector Field',
     output_curve: bool=True,
+    boundary_clip: bool=True,
 ) -> bpy.types.Curve | np.ndarray:
     # can't do pure-random seed because higher values are unstable... whoops
     # real_seed = int(np.array(np.random.bytes(4)).view(dtype=np.int32)) if seed is None else seed
@@ -133,5 +142,6 @@ def generate_random_gpu(
         iter_limit=iter_limit,
         name=name,
         output_curve=output_curve,
+        boundary_clip=boundary_clip,
     )
 
