@@ -133,6 +133,11 @@ class CreateStreamlinesViewpoint(bpy.types.Operator):
         description='Additionally outputs image data-blocks for internally calculated MEP framebuffers',
         default=False,
         )
+    visual_priority: bpy.props.BoolProperty(
+        name='Visual Priority',
+        description='Whether candidate priority is weighted by screen real estate',
+        default=True,
+        )
 
     @classmethod
     def poll(cls, context) -> bool:
@@ -175,6 +180,10 @@ class CreateStreamlinesViewpoint(bpy.types.Operator):
             candidates_chosen=self.candidates_chosen,
             output_entropy_field=self.output_entropy_field,
             output_entropy_framebuffers=self.output_entropy_framebuffers,
+            # visual_factor is a float, but we only give a binary choice
+            # since it's very much not linear and the visual weight is
+            # (I think) impossible to normalize in one pass
+            visual_factor=1 if self.visual_priority else 0,
             name=obj.name)
         create_streamline_object(context, 'Viewpoint', StreamlineGenPair(obj, s_curve))
 
@@ -201,6 +210,7 @@ class CreateStreamlinesViewpoint(bpy.types.Operator):
         layout.prop(self, 'camera_obj_name')
         layout.prop(self, 'candidates_chosen')
         layout.prop(self, 'entropy_framebuffer_res')
+        layout.prop(self, 'visual_priority')
         layout.separator()
         layout.label(text='Extras')
         layout.prop(self, 'output_entropy_field')

@@ -330,6 +330,7 @@ def get_shader_priority() -> ComputeShaderWrapper:
             uniform_consts=[
                 ('UINT', 'max_points'),
                 ('UINT', 'num_streamlines'),
+                ('FLOAT', 'visual_factor'),
                 ('VEC3', 'world_dims'),
                 ('VEC2', 'image_offset'),
                 ('VEC2', 'image_range'),

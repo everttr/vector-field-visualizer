@@ -106,6 +106,7 @@ def generate_viewpoint(
     iter_limit: int=200,
     entropy_framebuffer_res: int=512,
     candidates_chosen: float=0.1,
+    visual_factor: float=1.0,
     boundary_clip: bool=True,
     output_entropy_field: bool=False,
     output_entropy_framebuffers: bool=False,
@@ -259,11 +260,14 @@ def generate_viewpoint(
     shader.uniform_float('world_dims', world_dims)
     shader.uniform_float('image_offset', image_offset)
     shader.uniform_float('image_range', image_range)
+    shader.uniform_float('visual_factor', visual_factor)
     gpu.compute.dispatch(
         shader, ceil(len(candidate_streamlines) / local_group_size[0]), 1, 1)
 
     # interpret results
     priorities = read_from_gpu(priority_ssbo, dtype=np.float32)
+    print(f'priorities min: {np.min(priorities)}')
+    print(f'priorities max: {np.max(priorities)}')
 
     # ~~~~~~~~~~~~~~~~~~~~
     # select only the highest priority streamlines
