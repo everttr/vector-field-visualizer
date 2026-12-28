@@ -221,10 +221,10 @@ def _generate(
     bounds_min, bounds_max = vf.get_bounds()
     vf_data = vf.cache_data(VFV_ATTR_VEC, context)
     iter_data = _IterData(
-        vf_data,
-        step_size,
-        bounds_min,
-        bounds_max,
+        vf_data=vf_data,
+        step_size=step_size,
+        bounds_min=bounds_min,
+        bounds_max=bounds_max,
         boundary_x=vf.size[0] > 1,
         boundary_y=vf.size[1] > 1,
         boundary_z=vf.size[2] > 1,

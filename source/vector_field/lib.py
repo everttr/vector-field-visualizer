@@ -164,7 +164,7 @@ class VectorFieldHandler:
             d = context.view_layer.depsgraph
             e = d.objects[self.obj.name_full].evaluated_geometry()
             pc = e.pointcloud
-            self.bounds_min = pc.points[0].co
+            self.bounds_min = pc.points[0].co.copy()
 
     def can_create_streamlines(self) -> bool:
         # can be visualized if it exists and has at least 2 real dimensions dimensions
@@ -178,7 +178,7 @@ class VectorFieldHandler:
             d = context.view_layer.depsgraph
             e = d.objects[self.obj.name_full].evaluated_geometry()
             pc = e.pointcloud
-            self.bounds_min = pc.points[0].co
+            self.bounds_min = pc.points[0].co.copy()
         if self.bounds_min is None:
             raise Exception('No context provided to retrieve bounds of evaluated vector field')
         return (self.bounds_min, self.bounds_min + mathutils.Vector(self.dims))
