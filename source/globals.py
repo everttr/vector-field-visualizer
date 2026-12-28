@@ -42,6 +42,14 @@ VFV_NODE_GROUPS = {}
 VFV_IMAGES = {}
 
 # ~~~~~~~~~~~~~~~~~~~~
+#       Classes
+# ~~~~~~~~~~~~~~~~~~~~
+
+class OperatorError(Exception):
+    '''An error of improper user input/context to be caught in VFV operators'''
+    pass
+
+# ~~~~~~~~~~~~~~~~~~~~
 #      Functions
 # ~~~~~~~~~~~~~~~~~~~~
 

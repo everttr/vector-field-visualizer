@@ -64,7 +64,7 @@ def poll_streamlines_generatable(context: bpy.types.Context, must_create_streaml
     return True
 
 # ~~~~~~~~~~~~~~~~~~~~
-#      Operations
+#      Operators
 # ~~~~~~~~~~~~~~~~~~~~
 
 class CreateStreamlinesViewpoint(bpy.types.Operator):
@@ -168,23 +168,27 @@ class CreateStreamlinesViewpoint(bpy.types.Operator):
             return {'CANCELLED'}
 
         # make the corresponding streamlines
-        s_curve = generate_viewpoint(
-            context=context,
-            camera=camera_obj,
-            vf=vf,
-            candidates_seed=self.candidates_seed,
-            candidates_seed_count=self.candidates_seed_count,
-            step_size=self.step_size,
-            iter_limit=self.max_steps,
-            entropy_framebuffer_res=self.entropy_framebuffer_res,
-            candidates_chosen=self.candidates_chosen,
-            output_entropy_field=self.output_entropy_field,
-            output_entropy_framebuffers=self.output_entropy_framebuffers,
-            # visual_factor is a float, but we only give a binary choice
-            # since it's very much not linear and the visual weight is
-            # (I think) impossible to normalize in one pass
-            visual_factor=1 if self.visual_priority else 0,
-            name=obj.name)
+        try:
+            s_curve = generate_viewpoint(
+                context=context,
+                camera=camera_obj,
+                vf=vf,
+                candidates_seed=self.candidates_seed,
+                candidates_seed_count=self.candidates_seed_count,
+                step_size=self.step_size,
+                iter_limit=self.max_steps,
+                entropy_framebuffer_res=self.entropy_framebuffer_res,
+                candidates_chosen=self.candidates_chosen,
+                output_entropy_field=self.output_entropy_field,
+                output_entropy_framebuffers=self.output_entropy_framebuffers,
+                # visual_factor is a float, but we only give a binary choice
+                # since it's very much not linear and the visual weight is
+                # (I think) impossible to normalize in one pass
+                visual_factor=1 if self.visual_priority else 0,
+                name=obj.name)
+        except OperatorError as e:
+            self.report({'ERROR', 'OPERATOR'}, str(e))
+            return {'CANCELLED'}
         create_streamline_object(context, 'Viewpoint', StreamlineGenPair(obj, s_curve))
 
         return {'FINISHED'}
@@ -265,13 +269,17 @@ class CreateStreamlinesGridGPU(bpy.types.Operator):
             return {'CANCELLED'}
 
         # make the corresponding streamlines
-        s_curve = generate_grid_gpu(
-            context=context,
-            vf=vf,
-            grid_size=list(self.grid_size),
-            step_size=self.step_size,
-            iter_limit=self.max_steps,
-            name=obj.name)
+        try:
+            s_curve = generate_grid_gpu(
+                context=context,
+                vf=vf,
+                grid_size=list(self.grid_size),
+                step_size=self.step_size,
+                iter_limit=self.max_steps,
+                name=obj.name)
+        except OperatorError as e:
+            self.report({'ERROR', 'OPERATOR'}, str(e))
+            return {'CANCELLED'}
         create_streamline_object(context, 'Grid', StreamlineGenPair(obj, s_curve))
 
         return {'FINISHED'}
@@ -344,14 +352,18 @@ class CreateStreamlinesRandomGPU(bpy.types.Operator):
             return {'CANCELLED'}
 
         # make the corresponding streamlines
-        s_curve = generate_random_gpu(
-            context=context,
-            vf=vf,
-            seed=None if self.seed == 0 else self.seed,
-            seed_count=self.seed_count,
-            step_size=self.step_size,
-            iter_limit=self.max_steps,
-            name=obj.name)
+        try:
+            s_curve = generate_random_gpu(
+                context=context,
+                vf=vf,
+                seed=None if self.seed == 0 else self.seed,
+                seed_count=self.seed_count,
+                step_size=self.step_size,
+                iter_limit=self.max_steps,
+                name=obj.name)
+        except OperatorError as e:
+            self.report({'ERROR', 'OPERATOR'}, str(e))
+            return {'CANCELLED'}
         create_streamline_object(context, 'Random', StreamlineGenPair(obj, s_curve))
 
         return {'FINISHED'}
@@ -421,13 +433,17 @@ class CreateStreamlinesGridCPU(bpy.types.Operator):
             return {'CANCELLED'}
 
         # make the corresponding streamlines
-        s_curve = generate_grid_cpu(
-            context=context,
-            vf=vf,
-            grid_size=list(self.grid_size),
-            step_size=self.step_size,
-            iter_limit=self.max_steps,
-            name=obj.name)
+        try:
+            s_curve = generate_grid_cpu(
+                context=context,
+                vf=vf,
+                grid_size=list(self.grid_size),
+                step_size=self.step_size,
+                iter_limit=self.max_steps,
+                name=obj.name)
+        except OperatorError as e:
+            self.report({'ERROR', 'OPERATOR'}, str(e))
+            return {'CANCELLED'}
         create_streamline_object(context, 'Grid', StreamlineGenPair(obj, s_curve))
 
         return {'FINISHED'}
@@ -500,14 +516,18 @@ class CreateStreamlinesRandomCPU(bpy.types.Operator):
             return {'CANCELLED'}
 
         # make the corresponding streamlines
-        s_curve = generate_random_cpu(
-            context=context,
-            vf=vf,
-            seed=None if self.seed == 0 else self.seed,
-            seed_count=self.seed_count,
-            step_size=self.step_size,
-            iter_limit=self.max_steps,
-            name=obj.name)
+        try:
+            s_curve = generate_random_cpu(
+                context=context,
+                vf=vf,
+                seed=None if self.seed == 0 else self.seed,
+                seed_count=self.seed_count,
+                step_size=self.step_size,
+                iter_limit=self.max_steps,
+                name=obj.name)
+        except OperatorError as e:
+            self.report({'ERROR', 'OPERATOR'}, str(e))
+            return {'CANCELLED'}
         create_streamline_object(context, 'Random', StreamlineGenPair(obj, s_curve))
 
         return {'FINISHED'}
@@ -554,10 +574,10 @@ class VIEW3D_PT_streamline_management(bpy.types.Panel):
         if c_body is not None:
             c_ops = c_body.column(align=True)
             c_ops.operator(CreateStreamlinesViewpoint.bl_idname, text='View-Based')
-            c_ops.operator(CreateStreamlinesGridGPU.bl_idname, text='Grid (GPU)')
             c_ops.operator(CreateStreamlinesRandomGPU.bl_idname, text='Random (GPU)')
-            c_ops.operator(CreateStreamlinesGridCPU.bl_idname, text='Grid (CPU)')
+            c_ops.operator(CreateStreamlinesGridGPU.bl_idname, text='Grid (GPU)')
             c_ops.operator(CreateStreamlinesRandomCPU.bl_idname, text='Random (CPU)')
+            c_ops.operator(CreateStreamlinesGridCPU.bl_idname, text='Grid (CPU)')
 
         ########################################################################
         # todo: get child streamline visualizations and allow regenerating them, etc.

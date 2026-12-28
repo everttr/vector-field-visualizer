@@ -54,7 +54,7 @@ def normalize_proj_matrix(
     corners_img = np.array([np.array(proj_mat @ corner) for corner in corners_local])
     for c in corners_img:
         if c[2] <= 0: # depth <= 0 means point behind camera
-            raise Exception('Vector field not wholly visible in provided camera')
+            raise OperatorError('Vector field not wholly visible in provided camera')
     corners_homogenized = np.array([w_divide(corner) for corner in corners_img])
 
     # calculate extrema
@@ -119,11 +119,11 @@ def generate_viewpoint(
         if dim > 1:
             nonflat_dims += 1
     if nonflat_dims < 3:
-        raise Exception('Can only generate viewpoint streamlines on 3D vector fields')
+        raise OperatorError('Can only generate viewpoint streamlines on 3D vector fields')
     if camera is None:
-        raise Exception('No camera provided');
+        raise OperatorError('No camera provided');
     if camera.type != 'CAMERA':
-        raise Exception('Provided camera object is not a camera');
+        raise OperatorError('Provided camera object is not a camera');
     # calculate projection matrix from the vector field's local coords to the camera's image coords
     cam_mat = camera.calc_matrix_camera(context.view_layer.depsgraph)
     cam_world_to_local_mat = camera.matrix_world.inverted_safe()

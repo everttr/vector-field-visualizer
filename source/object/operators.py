@@ -75,7 +75,7 @@ def poll_vector_field_active(context: bpy.types.Context) -> bool:
     return True
 
 # ~~~~~~~~~~~~~~~~~~~~
-#      Operations
+#      Operators
 # ~~~~~~~~~~~~~~~~~~~~
 
 class AddVectorFieldFromFileOperator(bpy.types.Operator):
@@ -137,13 +137,23 @@ class AddVectorFieldFromFileOperator(bpy.types.Operator):
                     size = tuple([int(n.strip()) for n in dimLine.split(',', 3)])
                 except ValueError:
                     self.report({'ERROR', 'ERROR_INVALID_INPUT', 'OPERATOR'},
-                        'Input file\'s first line should start be dimension specifications,'
+                        'Input file\'s first line should start be dimension specifications, '
                         f'instead got "{f'{dimLine[:30]}...' if len(dimLine) > 30 else dimLine}"')
                     return {'CANCELLED'}
                 if len(size) < 2 or len(size) > 3:
                     self.report({'ERROR', 'ERROR_INVALID_INPUT', 'OPERATOR'},
-                        'Input file should specify either 2 or 3 dimensions,'
+                        'Input file should specify either 2 or 3 dimensions, '
                         f'instead got {len(size)}')
+                    return {'CANCELLED'}
+                # check for flat dimensions (ensure it's 2D+)
+                nonflat_dims = 0
+                for s in size:
+                    if s > 1:
+                        nonflat_dims += 1
+                if nonflat_dims < 2:
+                    self.report({'ERROR', 'ERROR_INVALID_INPUT', 'OPERATOR'},
+                        f'Input file specified {nonflat_dims} non-flat (size>1) '
+                        'dimensions, a minimum of 2 are required')
                     return {'CANCELLED'}
                 dim = len(size)
                 totalsize = np.prod(size)
@@ -338,6 +348,17 @@ class AddVectorFieldGenerateOperator(bpy.types.Operator):
             size[i] = 1
         size = tuple(size)
         totalsize = np.prod(size)
+        # check for flat dimensions (ensure it's 2D+)
+        nonflat_dims = 0
+        for s in size:
+            if s > 1:
+                nonflat_dims += 1
+        if nonflat_dims < 2:
+            self.report({'ERROR', 'ERROR_INVALID_INPUT', 'OPERATOR'},
+                f'Only {nonflat_dims} non-flat (size>1) '
+                'dimensions given, a minimum of 2 are required')
+            return {'CANCELLED'}
+
 
         # generate random vector values
         rng = np.random.default_rng()
@@ -559,6 +580,10 @@ class VectorFieldAddModifier(bpy.types.Operator):
             case 'noise':
                 modifier_path = VFV_NG_MOD_NOISE
         node_group = VFV_NODE_GROUPS[modifier_path]
+        if node_group is None:
+            self.report({'ERROR', 'OPERATOR'},
+                f'Node group "{modifier_path}" from plugin library not found')
+            return {'CANCELLED'}
 
         # place new modifier right before the first vector grid visualizer
         # (if one exists, we want it to show the eponymous modifications)
