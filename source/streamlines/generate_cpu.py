@@ -265,7 +265,7 @@ def _generate(
         return streamlines
 
     # convert to curve data
-    curve = create_curve_from_streamlines(f'{name} Random', streamlines)
+    curve = create_curve_from_streamlines(f'{name} Random', streamlines, set_handles_manually=True)
 
     return curve
 

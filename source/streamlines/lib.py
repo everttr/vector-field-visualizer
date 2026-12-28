@@ -15,6 +15,7 @@ def create_curve_from_streamlines(
     name: str,
     streamlines: Iterator[npt.ArrayLike],
     interpolation: bool=True,
+    set_handles_manually: bool=False,
 ) -> bpy.types.Curve:
     '''Creates a Blender Curve data-block from given streamlines'''
 
@@ -38,9 +39,10 @@ def create_curve_from_streamlines(
         # set positions en masse
         flattened = np.array(streamline).flatten()
         points.foreach_set('co', flattened)
-        # (setting handles no longer necessary)
-        # points.foreach_set('handle_left', flattened)
-        # points.foreach_set('handle_right', flattened)
+        # (setting handles only necessary for the CPU and I don't know why)
+        if set_handles_manually:
+            points.foreach_set('handle_left', flattened)
+            points.foreach_set('handle_right', flattened)
 
         # and handle types! doing this with enums is a bit strange but at least it works
         points.foreach_set('handle_left_type', np.full(len(streamline), handle_type_left, dtype=np.int8))
