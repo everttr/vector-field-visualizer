@@ -1,4 +1,6 @@
 // Blender takes care of the uniform, layout, etc. defs for us. Thanks!
+#define EPSILON 0.00000001
+
 vec3 rand_pos(float p)
 {
     // let's hope this is good enough!
@@ -31,10 +33,15 @@ void main()
     vec3 v;
     uint i;
     uint points_index = (global_id * step_count) << 1;
+    vec3 divsafe_world_dims = vec3(
+        world_dims.x < EPSILON ? 1 : world_dims.x,
+        world_dims.y < EPSILON ? 1 : world_dims.y,
+        world_dims.z < EPSILON ? 1 : world_dims.z
+    );
     for (i = 0; i < step_count; ++i)
     {
         // Step vector just a little
-        v = normalize(vec3(texture(vf_data, p))) / world_dims;
+        v = normalize(vec3(texture(vf_data, p))) / divsafe_world_dims;
         p += v * step_size;
 
         // Boundary condition
@@ -55,7 +62,7 @@ void main()
     for (i = 0; i < step_count; ++i)
     {
         // Step vector just a little
-        v = normalize(vec3(texture(vf_data, p))) / world_dims;
+        v = normalize(vec3(texture(vf_data, p))) / divsafe_world_dims;
         p += v * -step_size;
 
         // Boundary condition

@@ -112,6 +112,12 @@ def generate_viewpoint(
 ) -> bpy.types.Curve:
     '''Generates streamlines as to maximize visibility of features to the provided viewing point'''
     # preliminary input checking
+    nonflat_dims = 0
+    for dim in vf.size:
+        if dim > 1:
+            nonflat_dims += 1
+    if nonflat_dims < 3:
+        raise Exception('Can only generate viewpoint streamlines on 3D vector fields')
     if camera is None:
         raise Exception('No camera provided');
     if camera.type != 'CAMERA':
