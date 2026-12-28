@@ -9,12 +9,12 @@ void main()
         return;
 
     // Extract inputs from UBO(s)
-    vec3 world_dims = vec3(float_params[0], float_params[1], float_params[2]);
-    vec2 image_offset = vec2(float_params[3], float_params[4]);
-    vec2 image_range = vec2(float_params[5], float_params[6]);
-    float depth_offset = float_params[7];
-    float depth_range = float_params[8];
-    uint sample_count = uint_params[0];
+    vec3 world_dims = float_params[0].xyz;
+    vec2 image_offset = float_params[1].xy;
+    vec2 image_range = float_params[1].zw;
+    float depth_offset = float_params[2].x;
+    float depth_range = float_params[2].y;
+    uint sample_count = uint_params[0].x;
 
     // Take a bunch of samples along this ray
     ivec2 image_coord = ivec2(global_id);

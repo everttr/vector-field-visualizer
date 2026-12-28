@@ -288,21 +288,15 @@ def get_shader_mep_framebuffer() -> ComputeShaderWrapper:
             ],
             uniform_buf=[
                 # [
-                #   world_dims[0],
-                #   world_dims[1],
-                #   world_dims[2],
-                #   image_offset[0],
-                #   image_offset[1],
-                #   image_range[0],
-                #   image_range[1],
-                #   depth_offset,
-                #   depth_range,
+                #   (world_dims, 0),
+                #   (image_offset, image_range),
+                #   (depth_offset, depth_range, 0, 0),
                 # ]
-                ('float', 'float_params[]'),
+                ('vec4', 'float_params[]'),
                 # [
-                #   sample_count,
+                #   (sample_count, 0, 0, 0),
                 # ]
-                ('uint', 'uint_params[]'),
+                ('uvec4', 'uint_params[]'),
             ],
             uniform_consts=[
                 ('MAT4', 'inv_proj_mat'),

@@ -191,14 +191,15 @@ def generate_viewpoint(
     # take at a minimum approx. X samples per grid cell intersected
     sample_count = min(2048, max(16, int(np.max(vf.size) * np.sqrt(3) * 3)))
     # put most inputs into uniform buffers (because min size for constants is 128 bytes)
+    # and these UBOs have to be vec4s(?), so we package them as such
     mef_float_params = ndarray_to_uniform(np.concat((
-        world_dims,
-        image_offset,
-        image_range,
-        (float(depth_offset),),
-        (float(depth_range),),
-    ), dtype=np.float32), type='FLOAT')
-    mef_uint_params = ndarray_to_uniform(np.array((sample_count,), dtype=np.uint32), type='UINT')
+        world_dims, (0,), # [0].xyz
+        image_offset, image_range, # [1].xyzw
+        (float(depth_offset), float(depth_range),), # [2].xy
+    ), dtype=np.float32), type='FLOAT', vec4pad=True)
+    mef_uint_params = ndarray_to_uniform(np.array((
+        sample_count,
+    ), dtype=np.uint32), type='UINT', vec4pad=True)
 
     # create buffers
     MEP_val_texture = size_to_texture(MEF_size, type='FLOAT')
